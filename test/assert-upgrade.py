@@ -80,6 +80,16 @@ def main():
             "upgrade cheap and lossless -- a rebuild is ~350 host calls per "
             "cluster and spills every item in the network on the floor"
             % (adopted, clusters))
+    # Nothing on the M2 map is ever left in a state that needs a rebuild, so ONE
+    # is already a wrong answer. The bound above let it through, and the `nest`
+    # rig is what it hid: a C of parts around an independent balancer, adopted
+    # by its bounding box, failed its comparison against the inner balancer's
+    # interfaces and was rebuilt, and the rebuild took those interfaces down.
+    if rebuilt != 0:
+        fail.append(
+            "%d networks were rebuilt on the upgrade where every network on the "
+            "M2 map stands as it was built; a rebuild here is an adoption that "
+            "read something other than the cluster's own interfaces" % rebuilt)
 
     if fail:
         print("\nUPGRADE ASSERTIONS FAILED:")

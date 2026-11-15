@@ -91,7 +91,7 @@ One note per suite under [`agents/verification/suites/`](agents/verification/sui
 | suite | what it answers |
 |---|---|
 | [`m1`](agents/verification/suites/m1.md) | the cluster registry: counts and sizes across edits, and the sprite each part draws |
-| [`m2`](agents/verification/suites/m2.md) | throughput and balance of every shape and edge type against a bare belt, conservation across a recompile, the curve band and its setting flip |
+| [`m2`](agents/verification/suites/m2.md) | throughput and balance of every shape and edge type against a bare belt, conservation across a recompile, the curve band and its setting flip, a balancer nested in another's box |
 | [`m3`](agents/verification/suites/m3.md) | lifecycle kill-tests: clones, blueprints, forces, ghosts, robots, surface deletion, silent destroys, churn; and what M3 cannot verify |
 | [`upg`](agents/verification/suites/upg.md) | a mod upgrade: rebuild-from-world adopts every network, then M2's assertions again |
 | [`curv`](agents/verification/suites/curv.md) | a save from before the curved exit keeps its reading (three legs) |
@@ -182,6 +182,7 @@ Each row names the section of the old single file it was, where it was one. The 
 | [`tan-streak.md`](agents/features/tan-streak.md) | the hidden prototypes draw nothing | "The tan streak" |
 | [`hidden-surface.md`](agents/features/hidden-surface.md) | `bbb-hidden` withheld from every force's surface list | "The surface in the remote view" |
 | [`collision-defaults.md`](agents/features/collision-defaults.md) | following a pack that rewrites belt collision defaults (Cerys) | "A pack that rewrote the game's belt collision layers" |
+| [`nested-balancers.md`](agents/features/nested-balancers.md) | a balancer inside another's bounding box: interface ownership by hidden partner in the teardown, by part tile in adoption | new 2026-11-15 |
 
 ### Verification (`agents/verification/`)
 

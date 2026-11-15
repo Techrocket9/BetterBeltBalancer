@@ -5,6 +5,8 @@ A mod upgrade, done properly: the M2 map is created by one guest and loaded by a
     after the upgrade: 4 surfaces scanned, 156 parts, 21 clusters
     21 networks adopted as they stood, 0 rebuilt
 
+**Since 2026-11-15 (the `nest` band): 179 parts, 25 clusters, `25 networks adopted as they stood, 0 rebuilt`, and `assert-upgrade.py` requires `0 rebuilt`.** Its bound used to be `adopted >= clusters - 1`, with no reason recorded, and that is what let the nest rig's bug through it: before the fix adoption counted every interface in a cluster's BOX, the C around the inner balancer failed its comparison, `24 adopted, 1 rebuilt` passed, and only M2's rates afterwards (`nest 1306 0`) said the rebuild had taken the inner balancer down. Nothing on the M2 map needs a rebuild, so one is a wrong answer. See [`features/nested-balancers.md`](../../features/nested-balancers.md).
+
 and then **M2's entire assertion set is run over the result** -- 3.998x on `sat4`, 7.994x on `sat8`, exact item conservation across a forced recompile, all of it. A network adopted with the wrong slot, or adopted when it should have been rebuilt, does not balance. The whole rebuild-and-adopt cost ~19 ms on top of the recompile it happened to land inside.
 
 **The `curv` suite is this one's shape used for a different question** -- one guest creates, another loads -- with the addition that its observer lays belts the mod is never told about, so that what the second guest inherits is a world built to a rule it no longer has. See its section below.

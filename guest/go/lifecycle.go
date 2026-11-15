@@ -116,7 +116,7 @@ func reconcileArea(si uint32, tx0, ty0, tx1, ty1 int32, what string) {
 	flushDead()
 
 	// 2.
-	killed := sweep(s, tx0, ty0, tx1, ty1, false)
+	killed := sweep(s, tx0, ty0, tx1, ty1, false, 0)
 
 	// 3. What the world says is there.
 	rcFound = rcFound[:0]
@@ -562,7 +562,7 @@ func collectSurfaces() {
 // passed since it was built.
 //
 // It is only taken when the evidence is complete -- the visible interfaces
-// found in the cluster's box match the edge list re-derived from the world,
+// standing on the cluster's own parts match the edge list re-derived from the world,
 // position for position and direction for direction. Anything less falls back
 // to a rebuild, which is always correct.
 func rebuildFromWorld() {
@@ -846,22 +846,43 @@ func inspectNetwork(root uint32) (slot uint32, exact bool, multi bool) {
 		return 0, false, false
 	}
 
+	// ONLY THE INTERFACES ON THIS CLUSTER'S OWN PARTS ARE ITS OWN. Every
+	// interface stands on the part tile that carries its edge, and the box is
+	// not the cluster: a C of parts around an independent balancer has that
+	// balancer's interfaces inside it. Counting them made the C's comparison
+	// fail, so the C was rebuilt on every upgrade, and its teardown took the
+	// inner balancer's interfaces with it (compile.go, foreignInterface; the
+	// `nest` rig under `upg`). An interface on no part of ours at all is not
+	// this cluster's either: the orphan paths own it.
 	adoptPos = adoptPos[:0]
 	adoptDir = adoptDir[:0]
 	ok = true
+	first := -1
 	for i := range ents {
 		p, err := fkapi.LuaEntity{Object: ents[i]}.Position()
 		if err != nil {
 			ok = false
 			break
 		}
+		k := key{s: si, x: floorTile(p.X), y: floorTile(p.Y)}
+		if id, has := index[k]; !has || find(id) != root {
+			continue
+		}
 		d, err := fkapi.LuaEntity{Object: ents[i]}.Direction()
 		if err != nil {
 			ok = false
 			break
 		}
-		adoptPos = append(adoptPos, key{s: si, x: floorTile(p.X), y: floorTile(p.Y)})
+		if first < 0 {
+			first = i
+		}
+		adoptPos = append(adoptPos, k)
 		adoptDir = append(adoptDir, d)
+	}
+	if ok && first < 0 {
+		// Interfaces in the box, none of them on this cluster: the same clean
+		// build as finding nothing at all.
+		return 0, false, false
 	}
 
 	// The slot, from where the first interface's partner sits. The hidden
@@ -872,12 +893,12 @@ func inspectNetwork(root uint32) (slot uint32, exact bool, multi bool) {
 	// half-built network looks like), so the nil test is the reading, not a
 	// guard: before F2 it arrived as ERR_NO_MEMBER and was indistinguishable
 	// from a Factorio that does not have the member at all.
-	if nb, err := (fkapi.LuaEntity{Object: ents[0]}).LinkedBeltNeighbour(); err == nil && nb != nil && nb.Valid() {
-		if np, err := (fkapi.LuaEntity{Object: *nb}).Position(); err == nil &&
-			np.X >= 0 && np.Y >= 0 {
-			col, row := uint32(np.X)/slotW, uint32(np.Y)/slotH
-			if col < slotCols {
-				slot = row*slotCols + col + 1
+	if first >= 0 {
+		if nb, err := (fkapi.LuaEntity{Object: ents[first]}).LinkedBeltNeighbour(); err == nil && nb != nil && nb.Valid() {
+			if np, err := (fkapi.LuaEntity{Object: *nb}).Position(); err == nil {
+				if sl, in := slotAt(np); in {
+					slot = sl
+				}
 			}
 		}
 	}
@@ -1029,7 +1050,7 @@ func sweepOrphanSlots() {
 			continue
 		}
 		ox, oy := slotOrigin(s)
-		orphans += sweep(hid, ox, oy, ox+slotW-1, oy+slotH-1, false)
+		orphans += sweep(hid, ox, oy, ox+slotW-1, oy+slotH-1, false, 0)
 	}
 	nextSlot = maxSlot + 1
 	if verboseLog && orphans > 0 {

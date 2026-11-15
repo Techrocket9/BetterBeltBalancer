@@ -52,16 +52,17 @@ OFF0, OFF1 = 3620, 4020
 ON0, ON1 = 4260, 4660
 
 # What the rigs BUILD, written down here rather than read off the guest's own
-# summary. Twenty-three clusters, two columns of parts per row -- see the layout
+# summary. Twenty-five clusters, two columns of parts per row -- see the layout
 # block at the top of guest/go/obs/m2/main.go. The last two are the curve band:
 # `curve`, a 2->2 over four parts, and `sload`, a 1->1 over two with a third
-# edgeless part carrying the belt that must NOT become a port.
+# edgeless part carrying the belt that must NOT become a port. The nest band
+# adds two more: a fourteen-part C and the two-part balancer inside it.
 #
 # It is a statement about the SAVE and not about the compiler, which is the
 # whole reason it is a constant: a rig that quietly lost a row, or that was
 # rebuilt one column wide in the old multi-edge idiom, moves this number, and
 # nothing the guest reports about itself could say so.
-WANT_CLUSTERS, WANT_PARTS = 23, 163
+WANT_CLUSTERS, WANT_PARTS = 25, 179
 
 # Every profiler window this suite is supposed to publish, by its LABEL.
 #
@@ -170,6 +171,14 @@ EXPECT = [
     # every straight rig is held to. Whether it really CURVES rather than
     # side-loads is a per-lane question and is asserted below.
     ("curve", 2, 2.0, 0.01),
+
+    # --- the nest band -----------------------------------------------------
+    # Two independent 1->1 balancers, one inside the other's bounding box, and
+    # the outer one rebuilt at tick 900. The two slots are the outer and the
+    # inner output, a full belt each. An inner slot at zero is a teardown that
+    # swept the outer box and took the inner interfaces with it; under the `upg`
+    # suite it is also an adoption that read the box rather than the parts.
+    ("nest", 2, 2.0, 0.01),
 ]
 
 

@@ -536,7 +536,7 @@ func flipTilePrio(edges []plan.Edge, k key) {
 //
 // IT ENUMERATES EXACTLY WHAT `teardownNet` ENUMERATES -- the hidden slot's box
 // and the visible cluster's box, through the same four names and the same
-// prebuilt filter -- because a number that counted a different set would be a
+// prebuilt filter, less the same interfaces of other networks -- because a number that counted a different set would be a
 // bound on the wrong thing. What it does not do is `drain`'s second half: no
 // contents cross the boundary, so there is one host call per transport line and
 // no allocation per line.
@@ -578,11 +578,15 @@ func heldItems(ni netInfo) uint32 {
 	if hiddenIdx != 0 && ni.slot != 0 {
 		if hid, ok := surfaceByIndex(hiddenIdx); ok {
 			ox, oy := slotOrigin(ni.slot)
-			total += countItemsIn(hid, ox, oy, ox+slotW-1, oy+slotH-1)
+			total += countItemsIn(hid, ox, oy, ox+slotW-1, oy+slotH-1, 0)
 		}
 	}
+	// The visible box less any interface that is provably another network's,
+	// which is what teardownNet's sweep will spare (compile.go,
+	// foreignInterface). Nothing has been swept yet, so this network's own
+	// interfaces still link into `ni.slot` and read as its own.
 	if vis, ok := surfaceByIndex(ni.surf); ok {
-		total += countItemsIn(vis, ni.x0, ni.y0, ni.x1, ni.y1)
+		total += countItemsIn(vis, ni.x0, ni.y0, ni.x1, ni.y1, ni.slot)
 	}
 	if heldLanes {
 		heldLanes = false
@@ -605,7 +609,7 @@ var (
 // `sweep`'s own, which is the point: this is sweep's query without the sweep.
 var heldEnts []fkapi.Object
 
-func countItemsIn(s fkapi.LuaSurface, x0, y0, x1, y1 int32) uint32 {
+func countItemsIn(s fkapi.LuaSurface, x0, y0, x1, y1 int32, slot uint32) uint32 {
 	setSearchBox(x0, y0, x1, y1)
 	total := uint32(0)
 	for n := range sweepNames {
@@ -617,6 +621,9 @@ func countItemsIn(s fkapi.LuaSurface, x0, y0, x1, y1 int32) uint32 {
 		heldEnts = ents
 		for i := range ents {
 			e := fkapi.LuaEntity{Object: ents[i]}
+			if slot != 0 && sweepNames[n] == nameLinkedBelt && foreignInterface(e, slot) {
+				continue
+			}
 			// The line count is ASKED FOR rather than assumed per prototype, for
 			// `drain`'s reason: a constant that was wrong by one would quietly
 			// under-count here, which is a spill this guard promised to prevent.

@@ -1470,12 +1470,15 @@ func teardownNet(root uint32, hiddenHalf, owned bool) {
 	sweptHidden := false
 	if hid, ok := hiddenSurface(); ok && hiddenHalf && ni.slot != 0 {
 		ox, oy := slotOrigin(ni.slot)
-		sweep(hid, ox, oy, ox+slotW-1, oy+slotH-1, true)
+		sweep(hid, ox, oy, ox+slotW-1, oy+slotH-1, true, 0)
 		sweptHidden = true
 	}
+	// The visible half SECOND, and the order is what foreignInterface reads:
+	// this network's own interfaces have just lost their partners, and another
+	// network's standing inside this box still has its own.
 	vis, haveVis := surfaceByIndex(ni.surf)
 	if haveVis {
-		sweep(vis, ni.x0, ni.y0, ni.x1, ni.y1, true)
+		sweep(vis, ni.x0, ni.y0, ni.x1, ni.y1, true, ni.slot)
 	}
 	// THE SLOT GOES BACK ON THE FREE LIST ONLY ONCE WHAT WAS STANDING IN IT IS
 	// GONE. `hiddenSurface()` can fail -- create_surface refused, or the surface
@@ -1540,7 +1543,11 @@ func setSearchBox(x0, y0, x1, y1 int32) {
 	searchArea.RightBottom.X, searchArea.RightBottom.Y = float64(x1)+0.9, float64(y1)+0.9
 }
 
-func sweep(s fkapi.LuaSurface, x0, y0, x1, y1 int32, give bool) uint32 {
+// `slot` is the hidden slot of the network whose VISIBLE half this sweep is
+// taking down, and 0 for every other sweep. With it set, a linked belt whose
+// partner provably stands in a different slot is left alone: it is another
+// network's interface, standing inside this one's box. See foreignInterface.
+func sweep(s fkapi.LuaSurface, x0, y0, x1, y1 int32, give bool, slot uint32) uint32 {
 	setSearchBox(x0, y0, x1, y1)
 	killed := uint32(0)
 	for n := range sweepNames {
@@ -1551,6 +1558,9 @@ func sweep(s fkapi.LuaSurface, x0, y0, x1, y1 int32, give bool) uint32 {
 		}
 		for i := range ents {
 			e := fkapi.LuaEntity{Object: ents[i]}
+			if slot != 0 && sweepNames[n] == nameLinkedBelt && foreignInterface(e, slot) {
+				continue
+			}
 			if give {
 				drain(e)
 			}
@@ -1559,6 +1569,53 @@ func sweep(s fkapi.LuaSurface, x0, y0, x1, y1 int32, give bool) uint32 {
 		}
 	}
 	return killed
+}
+
+// foreignInterface reports whether a linked belt standing on a visible surface
+// provably belongs to a network other than the one in `slot`.
+//
+// A NETWORK'S BOX IS NOT ITS OWNERSHIP. Parts of one force that do not touch
+// are two clusters, so a C of parts can stand around an independent balancer,
+// and that balancer's interfaces are inside the C's box. The box sweep took
+// them down with the C, drained their items into the C's pool, and nothing
+// rebuilt them: the inner balancer's edge list had not moved, so its
+// fingerprint still matched (the `nest` rig in M2, and under `upg` the same
+// thing on load through inspectNetwork).
+//
+// THE PARTNER SAYS WHOSE IT IS, and that needs no new saved state. Every
+// interface is linked to a belt in its own network's hidden slot, and the
+// hidden surface is carved on a fixed grid, so the partner's position IS a slot
+// number. A teardown sweeps the hidden slot FIRST, so by the time the visible
+// sweep asks, this network's own interfaces have no partner left and anything
+// still linked into another slot is someone else's.
+//
+// ONLY A PROVABLE ANSWER SPARES ANYTHING. An interface with no partner, an
+// unreadable partner, or a partner in `slot` itself comes down exactly as it
+// always did. The cost is one host call per linked belt in the box, and two for
+// the foreign ones.
+func foreignInterface(e fkapi.LuaEntity, slot uint32) bool {
+	nb, err := e.LinkedBeltNeighbour()
+	if err != nil || nb == nil || !nb.Valid() {
+		return false
+	}
+	p, err := (fkapi.LuaEntity{Object: *nb}).Position()
+	if err != nil {
+		return false
+	}
+	s, ok := slotAt(p)
+	return ok && s != slot
+}
+
+// slotAt is the hidden slot a position on the hidden surface falls in.
+func slotAt(p fkapi.MapPosition) (uint32, bool) {
+	if p.X < 0 || p.Y < 0 {
+		return 0, false
+	}
+	col, row := uint32(p.X)/slotW, uint32(p.Y)/slotH
+	if col >= slotCols {
+		return 0, false
+	}
+	return row*slotCols + col + 1, true
 }
 
 // drain reads every transport line an entity has into the spill tally.

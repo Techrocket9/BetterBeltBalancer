@@ -206,7 +206,7 @@ func cutRemoved() {
 		}
 		openPool(c.root, netInfo{surf: c.k.s, force: c.force,
 			x0: c.k.x, y0: c.k.y, x1: c.k.x, y1: c.k.y}, false)
-		sweep(vis, c.k.x, c.k.y, c.k.x, c.k.y, true)
+		sweep(vis, c.k.x, c.k.y, c.k.x, c.k.y, true, 0)
 		closePool()
 	}
 	cutQueue = cutQueue[:0]

@@ -110,6 +110,17 @@
 //	         while the balancer beside it runs at a full belt. The feeder carries
 //	         nothing, so the only thing that could ever fill that chest is us
 //
+// And the NEST band, which is about whose interfaces are whose:
+//
+//	nest     a 1 -> 1 balancer standing INSIDE the bounding box of another, a
+//	         C of fourteen parts open to the east with an independent two-part
+//	         1 -> 1 in its mouth. The outer one gains an unfed input at tick 900,
+//	         so it is torn down and rebuilt while the inner one runs. Each must
+//	         deliver a full belt in the window after that. A teardown that swept
+//	         the outer box took the inner balancer's interfaces with it, and the
+//	         inner fingerprint never moved, so nothing ever rebuilt it; an upgrade
+//	         that adopted by box did the same thing on load (the `upg` suite)
+//
 // Plus two measurements that are not rigs:
 //   - a profiler around a forced full recompile of sat4 and sat8
 //   - an item-conservation check around a recompile of a network that is FULL:
@@ -348,6 +359,9 @@ var rigs = []rigCfg{
 	// the curve band
 	{name: "curve", outs: 2, build: buildCurve},
 	{name: "sload", outs: 2, build: buildSload},
+
+	// the nest band
+	{name: "nest", outs: 2, build: buildNest},
 }
 
 // The state a rig keeps once it is built. TILES and not entities: everything
@@ -796,6 +810,42 @@ func buildCurve(s fkapi.LuaSurface, base int) []harness.XY {
 	return []harness.XY{sink(s, 5, base), sink(s, 5, base+3)}
 }
 
+// nest: an independent 1 -> 1 inside the bounding box of another. Relative to
+// the band's base row b:
+//
+//	outer  parts (0..4, b) and (0..4, b+5), and the column (0, b+1..b+4). Fed
+//	       from the west into (0, b), drained east out of (4, b)
+//	inner  parts (3, b+2) and (3, b+3), one empty tile from the outer parts on
+//	       every side, so the two never join. Fed from the EAST into (3, b+2) by
+//	       a west-facing source, drained east out of (3, b+3)
+//
+// No belt of either stands next to a part of the other. The tick-900 belt goes
+// against the outer column at (0, b+2), whose west face is free.
+var nestBase int
+
+func buildNest(s fkapi.LuaSurface, base int) []harness.XY {
+	nestBase = base
+	for x := 0; x <= 4; x++ {
+		put(s, part, x, base, nil, "")
+		put(s, part, x, base+5, nil, "")
+	}
+	for y := base + 1; y <= base+4; y++ {
+		put(s, part, 0, y, nil, "")
+	}
+	sourceE(s, -7, base)
+	beltsX(s, belt, &dirE, -5, -1, base)
+	beltsX(s, belt, &dirE, 5, 6, base)
+
+	put(s, part, 3, base+2, nil, "")
+	put(s, part, 3, base+3, nil, "")
+	c := harness.Place(s, harness.Piece{Name: "infinity-chest", X: 9, Y: base + 2})
+	harness.InfinityFilter(c, "iron-plate", "", 1000)
+	put(s, loader, 8, base+2, &dirW, "output")
+	beltsX(s, belt, &dirW, 7, 4, base+2)
+	beltsX(s, belt, &dirE, 4, 6, base+3)
+	return []harness.XY{sink(s, 7, base), sink(s, 7, base+3)}
+}
+
 // sload: the negative the curve band needs, and the branch `pass` covers from
 // the other side.
 //
@@ -1177,6 +1227,12 @@ func grow() {
 	}
 	buildInputRow(surfaceOf(c), c.base+c.growTo-1, true)
 	out.Open("regrow: input ").I(int64(c.growTo)).S(" added at tick ").U(harness.Tick()).End()
+	// The nest's outer balancer gains an unfed input, which moves its
+	// fingerprint and nothing about the inner one's.
+	if nestBase != 0 {
+		put(harness.Surface(surfA), belt, -1, nestBase+2, &dirE, "")
+		out.Open("nest: outer input added at tick ").U(harness.Tick()).End()
+	}
 }
 
 func lossCheck() {
