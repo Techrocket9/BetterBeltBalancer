@@ -384,7 +384,7 @@ func removePart(k key, player uint32) bool {
 	// diagonally an overlapping -- bounding box by construction, so without it a
 	// claim could be answered by the wrong balancer's pool. See carry.go's
 	// beneficiary section.
-	noteMinedByPlayer(k, f, player)
+	noteMinedByPlayer(k, f, player, false)
 	if nseeds == 0 {
 		logDissolvedBy(oldRoot, player)
 		return true

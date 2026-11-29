@@ -41,6 +41,14 @@ CURVERULE = re.compile(
     r"(\d+) clusters re-queued")
 TORNDOWN = re.compile(r"\[BBB\] torn down cluster (\d+), returned (\d+) items")
 SPILLED = re.compile(r"\[BBB\] spilled (\d+) items beside cluster (\d+)")
+GROW = re.compile(r"\[BBB-M2\] grow rig=(\w+) output (\d+) added at tick (\d+)")
+NOFIT = re.compile(
+    r"\[BBB\] cluster (\d+) took back (\d+) items into its new network, "
+    r"(\d+) would not fit")
+KEPT = re.compile(
+    r"\[BBB\] cluster (\d+) kept (\d+) more items on (\d+) delay lines?")
+JAM = re.compile(r"\[BBB-M2\] jam (drop|restore) at tick (\d+)")
+BARE_3TO3 = 42  # entities of a 3->3 with no delay line on it
 
 T0, T1 = 1800, 3540
 
@@ -56,13 +64,15 @@ ON0, ON1 = 4260, 4660
 # block at the top of guest/go/obs/m2/main.go. The last two are the curve band:
 # `curve`, a 2->2 over four parts, and `sload`, a 1->1 over two with a third
 # edgeless part carrying the belt that must NOT become a port. The nest band
-# adds two more: a fourteen-part C and the two-part balancer inside it.
+# adds two more: a fourteen-part C and the two-part balancer inside it. The two
+# 6->4 rigs in the shape band are twelve parts each, and the grow band's 8->7
+# is sixteen and its two 3->2s six each.
 #
 # It is a statement about the SAVE and not about the compiler, which is the
 # whole reason it is a constant: a rig that quietly lost a row, or that was
 # rebuilt one column wide in the old multi-edge idiom, moves this number, and
 # nothing the guest reports about itself could say so.
-WANT_CLUSTERS, WANT_PARTS = 25, 179
+WANT_CLUSTERS, WANT_PARTS = 30, 231
 
 # Every profiler window this suite is supposed to publish, by its LABEL.
 #
@@ -112,6 +122,13 @@ EXPECT = [
     ("regrow", 4, 4.0, 0.01),
     # Parts on one surface, network on another, feed and drain on the first.
     ("xsurf", 4, 4.0, 0.01),
+    # --- the grow band -----------------------------------------------------
+    # 8->7 and 3->2, saturated and therefore backed up, each given one more
+    # OUTPUT at tick 900. The window is after it: the 8->8 and the 3->3 they
+    # became must run every output at a full belt. What the edit did with the
+    # items the smaller network could not take back is asserted below.
+    ("g8to7", 8, 8.0, 0.01),
+    ("g3to2", 3, 3.0, 0.01),
 
     # --- the shape band ----------------------------------------------------
     # The smallest square shape that is not a power of two: P=4 with one
@@ -119,12 +136,21 @@ EXPECT = [
     ("sq3", 3, 3.0, 0.01),
     # 2 in, 3 out: P=4, one loopback, and every output gets 2/3 of a belt.
     ("a2to3", 3, 2.0, 0.01),
-    # 5 in, 3 out: P=8 with three loopbacks and TWO DEAD-ENDED output ports.
-    # No linear model reaches this one -- a dead end backs up, blocks its
-    # splitter's other side and re-routes the flow, which is a saturation
-    # nonlinearity. Three outputs, one full belt each: the three real ports are
-    # the only way out, so they are the bottleneck and they run full.
+    # 5 in, 3 out, saturated. Built plain this shape had TWO DEAD-ENDED output
+    # ports, and a dead end backs up, blocks its splitter's other side and
+    # re-routes the flow -- a saturation nonlinearity, exact here because the
+    # three real ports are the only way out. Since spreads it is the priority
+    # construction with an empty priority tier: three outputs, one full belt
+    # each, the same claim of a different network.
     ("a5to3", 3, 3.0, 0.01),
+    # 6 in, 4 out, PARTIAL LOAD: the case a player reported. Built plain, the
+    # two outputs sharing a last splitter with a dead-ended spare port took a
+    # double share whenever the inputs were not saturated: one input fed gave
+    # 1/6, 1/6, 1/3, 1/3 of a belt in the flow model, and six inputs at a third
+    # of a belt each gave 1/3, 1/3, 2/3, 2/3. The bound is starve's 2%, for
+    # starve's reason: a quarter of a belt is ~330 items a window.
+    ("a6to4s", 4, 1.0, 0.02),
+    ("a6to4t", 4, 2.0, 0.02),
     # 9 in, 9 out: P=16, four butterfly stages and THREE jumper blocks. Nothing
     # in any suite had ever gone past P=8.
     ("n9m9", 9, 9.0, 0.01),
@@ -493,6 +519,116 @@ def main():
                 % (-delta, before, after, returned)
             )
 
+    # --- the grow band: an output added to a backed-up balancer --------------
+    #
+    # A shape with more inputs than outputs is the priority construction with an
+    # empty priority tier (plan.spreads), and the same balancer with one more
+    # output is the plain butterfly, which is SMALLER. So this edit, which is
+    # the one a player makes to relieve a balancer that is backed up, rebuilds
+    # into a network with less room than the one that came down. Before the
+    # delay lines it left 69 items over on the 8->7 and 46 on the 3->2 and put
+    # them on the ground, where the butterflies those shapes used to be took
+    # everything back. Three claims, and the first is the one a player sees:
+    #
+    #   1. NOTHING IS SPILLED anywhere before the curve band, which spills once
+    #      on purpose and is asserted on its own below.
+    #   2. THE EDIT REALLY LEFT SOMETHING OVER, or this rig tests nothing. If
+    #      the shapes change so that neither rebuild is short of room, this
+    #      fails and says so rather than passing for no reason.
+    #   3. EVERY ITEM LEFT OVER WAS KEPT, on delay lines, by the same cluster.
+    grows = [m.groups() for m in (GROW.search(l) for l in lines) if m]
+    curve_start = len(lines)
+    for i, raw in enumerate(lines):
+        if CURVEFLIP.search(raw) and "tag=off" in raw:
+            curve_start = i
+            break
+    before_curve = lines[:curve_start]
+    early_spills = [m.groups() for m in (SPILLED.search(l) for l in before_curve) if m]
+    nofit = {m.group(1): int(m.group(3))
+             for m in (NOFIT.search(l) for l in before_curve) if m}
+    kept = {m.group(1): (int(m.group(2)), int(m.group(3)))
+            for m in (KEPT.search(l) for l in before_curve) if m}
+    if sorted(g[0] for g in grows) != ["g3to2", "g8to7", "gjam"]:
+        fail.append("the grow band added outputs to %s, expected g8to7, g3to2 "
+                    "and gjam" % sorted(g[0] for g in grows))
+    else:
+        print("grow     an output added to a backed-up 8->7 and 3->2: %d cluster(s) "
+              "left %s items over, %s kept on %s delay lines, %d spilled"
+              % (len(nofit), sorted(nofit.values()),
+                 sorted(k[0] for k in kept.values()),
+                 sorted(k[1] for k in kept.values()), len(early_spills)))
+    if early_spills:
+        fail.append("items were spilled before the curve band (%s): a recompile "
+                    "that nobody mined anything out of must keep what it "
+                    "inherits inside the machine"
+                    % ", ".join("%s beside cluster %s" % sp for sp in early_spills))
+    if len(nofit) < 3:
+        fail.append("only %d cluster(s) were left holding more than they had room "
+                    "for, expected the 8->8 and both 3->3s: the grow band no "
+                    "longer exercises the delay lines" % len(nofit))
+    for cid, n in sorted(nofit.items()):
+        if cid not in kept:
+            fail.append("cluster %s was left with %d items it had no room for and "
+                        "laid no delay lines" % (cid, n))
+        elif kept[cid][0] != n:
+            fail.append("cluster %s was left with %d items and kept %d on its "
+                        "delay lines" % (cid, n, kept[cid][0]))
+
+    # `gjam`: HOW MUCH THE LINES GROW ON A BALANCER THAT STAYS FULL. Its outputs
+    # go nowhere, so its delay lines cannot drain, and each remove-and-restore of
+    # an input belt is two rebuilds that drain the lines with everything else
+    # and lay them again.
+    #
+    # A line is whole belts, eight items each, so a rebuild rounds its leftover
+    # UP to a belt and the jam fills the difference. Measured here: the 2->3
+    # takes back 334 and the 3->3 352, the leftovers run 66, 54, 74, 62, 82, 70,
+    # and what the machine holds goes up by exactly eight items a pair, one belt.
+    # That is the bound, and it is the rounding: plan.DelayBelts counts the
+    # line's two linked ends, so the ends' room is not added again each time.
+    # Before it did, every rebuild grew the line by the ends as well, and with
+    # whole-row lines the stress phase of `m3` grew one by 20 to 40 items a
+    # rebuild. Nothing reaches the ground; the butterfly these shapes used to be
+    # put the 18 items the smaller network cannot hold on the floor at every
+    # drop.
+    #
+    # What is read is the ENTITY COUNT of the network each rebuild compiles.
+    jam_built = {"drop": [], "restore": []}
+    phase = None
+    for raw in lines:
+        m = JAM.search(raw)
+        if m:
+            phase = m.group(1)
+            continue
+        if "[BBB-M2]" in raw:
+            phase = None
+            continue
+        m = COMPILED.search(raw)
+        if m and phase:
+            jam_built[phase].append(("%s->%s" % (m.group(2), m.group(3)),
+                                     int(m.group(5))))
+            phase = None
+    restored, dropped = jam_built["restore"], jam_built["drop"]
+    print("gjam     a jammed 3->3 with delay lines, an input removed and restored "
+          "four times: %s entities after each restore, %s after each drop"
+          % (" ".join(str(e) for _, e in restored),
+             " ".join(str(e) for _, e in dropped)))
+    if [s for s, _ in restored] != ["3->3"] * 4 or [s for s, _ in dropped] != ["2->3"] * 4:
+        fail.append("gjam compiled %s after its restores and %s after its drops, "
+                    "expected four 3->3s and four 2->3s" % (restored, dropped))
+    else:
+        for what, seq in (("3->3", [e for _, e in restored]),
+                          ("2->3", [e for _, e in dropped])):
+            steps = [b - a for a, b in zip(seq, seq[1:])]
+            if any(st < 0 or st > 1 for st in steps):
+                fail.append("gjam's %s was %s entities over its four rebuilds: a "
+                            "balancer that stays full may gain one belt of delay "
+                            "line per remove-and-restore, the rounding of a line "
+                            "made of whole belts, and no more" % (what, seq))
+        if restored[0][1] <= BARE_3TO3:
+            fail.append("gjam's 3->3 is %d entities, which is a 3->3 with no "
+                        "delay line on it: the rig is not jammed, so it says "
+                        "nothing about how the lines grow" % restored[0][1])
+
     # --- the networks that were built ---------------------------------------
     built = {}
     for raw in lines:
@@ -504,7 +640,7 @@ def main():
                               # a rig that quietly compiled to the wrong size --
                               # an edge missed, an edge invented -- fails here
                               # before its throughput is even looked at.
-                              ("3->3", 4), ("2->3", 4), ("5->3", 8),
+                              ("3->3", 4), ("2->3", 4), ("5->3", 8), ("6->4", 8),
                               ("9->9", 16), ("1->1", 1)):
         if shape not in built:
             fail.append("no %s network was ever compiled" % shape)

@@ -26,9 +26,19 @@ package carry
 // consumed by the flush a tick later, and no LuaEntity or LuaPlayer survives
 // that gap. The force is part of the key because clusters are per force and two
 // forces' boxes are adjacent by construction; see Region.
+//
+// BESIDE says which of the two it was, since 2026-11-29, because they stopped
+// meaning the same thing for what the machine could not take back. A player who
+// mines a PART is taking the machine apart and is offered its overflow, which
+// is vanilla's rule for a mined machine. A player who mines a BELT beside it is
+// not: the machine is still standing, and since it can keep its overflow on
+// delay lines it does, so that a belt picked up off a balancer leaves the
+// balancer's contents in the balancer. The claim is still recorded, for the
+// case where nothing is left standing to keep them.
 type Claim struct {
 	Where  Region
 	Player uint32
+	Beside bool
 }
 
 // Claims is one flush's worth of them, IN EVENT ORDER.
@@ -59,16 +69,16 @@ type Claims []Claim
 // one part are two claims, and a duplicate arriving later may not promote its
 // player past somebody already on the list. Event order is what resolves two
 // miners into one teardown identically on every client.
-func (c *Claims) Add(where Region, player uint32) {
+func (c *Claims) Add(where Region, player uint32, beside bool) {
 	if player == 0 {
 		return
 	}
 	for i := range *c {
-		if (*c)[i].Player == player && (*c)[i].Where == where {
+		if (*c)[i].Player == player && (*c)[i].Where == where && (*c)[i].Beside == beside {
 			return
 		}
 	}
-	*c = append(*c, Claim{Where: where, Player: player})
+	*c = append(*c, Claim{Where: where, Player: player, Beside: beside})
 }
 
 // BeneficiaryFor is the claim test: the player of the first claim standing on a
@@ -78,13 +88,18 @@ func (c *Claims) Add(where Region, player uint32) {
 // than an arrangement -- this was written out by hand once and compared the
 // surface and the box and NOT THE FORCE, while the successor test over the same
 // pool always compared all three.
-func (c Claims) BeneficiaryFor(net Region) uint32 {
+//
+// It also says whether that claim was for something mined BESIDE the network
+// rather than a part of it (Claim.Beside). The first claim in event order
+// decides both, so a player who mined a part and a belt in one tick is the
+// miner of a part.
+func (c Claims) BeneficiaryFor(net Region) (player uint32, beside bool) {
 	for i := range c {
 		if net.Overlaps(c[i].Where) {
-			return c[i].Player
+			return c[i].Player, c[i].Beside
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // FollowMerge follows `game.merge_forces(src, dst)` into the claims already

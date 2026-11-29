@@ -145,10 +145,16 @@ func TestAnUnevenFeedIsStillExact(t *testing.T) {
 // dead-ended and a butterfly whose outputs are blocked unevenly is not
 // input-fair. The plain network never has that shape: Shape's Loop fills every
 // row of the head that a real input does not.
+//
+// q = 0 is the same construction wherever spreads builds it, so it is held
+// here too: an n > m shape with no flag.
 func TestSaturatedInputsAreDrawnEqually(t *testing.T) {
 	for n := 1; n <= 8; n++ {
 		for m := 2; m <= 8; m++ {
-			for q := 1; q < m; q++ {
+			for q := 0; q < m; q++ {
+				if q == 0 && n <= m {
+					continue // the plain network
+				}
 				ops, _, _ := Build(nil, prioEdges(n, m, q), 0, 0)
 				for _, load := range []float64{0.75, 0.9, 1.0} {
 					_, tak, ok := Simulate(ops, evenInputs(n, load), freeOutputs(m))
@@ -461,7 +467,11 @@ func TestPriorityIsRefusedExactlyPastP32(t *testing.T) {
 // who ticks every output of a 64-port balancer gets it rather than a refusal,
 // and the ops are the plain network's to the byte.
 func TestEveryOutputTickedIsThePlainBalancer(t *testing.T) {
-	for _, nm := range [][2]int{{4, 4}, {3, 5}, {8, 8}, {64, 64}, {33, 63}} {
+	// 5->3, 8->2 and 32->31 are built by buildPrio with q = 0 whether or not
+	// their outputs are flagged (spreads), so the flags reach its interface
+	// loop, which must number them the way it numbers unflagged ones.
+	for _, nm := range [][2]int{{4, 4}, {3, 5}, {8, 8}, {64, 64}, {33, 63},
+		{5, 3}, {8, 2}, {32, 31}, {63, 33}} {
 		n, m := nm[0], nm[1]
 		all := prioEdges(n, m, m)
 		pt, fits := ShapeEdges(all)
@@ -784,7 +794,10 @@ func TestPriorityCapacityIsRecorded(t *testing.T) {
 		{4, 4, 1, 277, 442, 165},
 		{4, 4, 2, 277, 362, 85},
 		{3, 5, 1, 746, 912, 166},
-		{5, 3, 1, 757, 816, 59},
+		// 5->3 with no flag is the priority construction too since spreads,
+		// with an empty priority tier and a 3-port residual one, so a toggle
+		// ON shrinks it: the residual bound is negative.
+		{5, 3, 1, 906, 816, -90},
 		{8, 8, 1, 810, 1253, 443},
 		{8, 8, 2, 810, 1280, 470},
 		{8, 8, 4, 810, 1109, 299},
@@ -925,10 +938,12 @@ func TestTheBoundHoldsOnShapesNobodyMeasured(t *testing.T) {
 // spill guard compares two capacities rather than asking which way the flag
 // moved.
 //
-// Turning a port's priority ON is bigger than the plain network on every row of
-// the table above, which is where the design's "toggling ON never spills" came
-// from -- and it is a claim about plain against priority, not about q against
-// q+1. A 4x4's second priority port is SMALLER than its first: one priority
+// Turning a port's priority ON was bigger than the plain network on every row
+// of the table above, which is where the design's "toggling ON never spills"
+// came from -- and it was a claim about plain against priority, not about q
+// against q+1. Since spreads it is not even that: 5->3 with no flag is the
+// priority construction with a 3-port residual tier, and its first flag shrinks
+// it from 906 to 816. A 4x4's second priority port is SMALLER than its first: one priority
 // port leaves three normal ones and a square butterfly over three ports is four
 // rows with a loopback in it, where two and two are a pair of single-splitter
 // blocks. So a toggle ON shrinks the network there, and a guard that only

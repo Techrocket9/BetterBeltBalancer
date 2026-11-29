@@ -44,10 +44,16 @@
 // # Unused ports
 //
 // P is a power of two and N, M generally are not. Spare OUTPUT ports are looped
-// back into spare INPUT ports where there are enough of them; the rest are
-// dead-ended, which is correct rather than merely tolerable -- spike S1
-// measured a 4x4 with one output blocked and the remaining three stayed exact.
-// A spare INPUT port with nothing feeding it needs no head section at all.
+// back into spare INPUT ports, and a spare INPUT port with nothing feeding it
+// needs no head section at all. With N <= M there are always enough spare
+// inputs to take every spare output, so nothing dead-ends.
+//
+// WITH N > M THERE ARE NOT, and the plain network is not built for those
+// shapes. The ports it would have to dead-end are where a partly fed balancer
+// goes uneven: a splitter whose one output is dead gives the whole of its input
+// to the other, so a 6->4 fed below saturation delivers 1:1:2:2. Spike S1
+// measured dead ends exact only when saturated, which is where they are. See
+// spreads.
 //
 // # Allocation
 //
@@ -259,6 +265,34 @@ func twice(p int) bool {
 	return p > 2 && Width(p)+stageCols(p) <= SlotWidth
 }
 
+// spreads says whether a shape with no priority output is built by the
+// priority construction (buildPrio) with an empty priority tier instead of by
+// the plain butterfly.
+//
+// A SHAPE WITH MORE INPUTS THAN OUTPUTS IS, wherever it fits. The plain
+// network over such a shape has fewer spare input ports than spare output
+// ports, so N-M of its outputs dead-end, and under partial load the outputs
+// that share a last splitter with a dead end take its share: a 6->4 fed two
+// belts delivers 1/3, 1/3, 2/3, 2/3. The priority construction has no such
+// port on the flow that reaches an output. Its concentrator moves everything
+// that arrives onto the first M ranks before any of it meets a dead end, and
+// ranks past M carry flow only once more than M belts arrive, which is
+// saturation, where a dead end is exact. The M ranks feed a square balancer
+// whose every spare port loops back, which splits whatever it is given evenly
+// at every load. TestMoreInputsThanOutputsSplitEvenly.
+//
+// N <= M NEVER DEAD-ENDS, so those shapes stay plain and so do their entity
+// counts. M = 1 has nothing to split. A shape whose priority construction does
+// not fit the slot, which is every P = 64 shape, stays plain and keeps the
+// uneven split, as it keeps a single butterfly (twice).
+func spreads(pt Ports) bool {
+	if pt.QOut > 0 || pt.QIn > 0 || pt.M < 2 || pt.N <= pt.M {
+		return false
+	}
+	w, h := prioExtent(pt)
+	return w <= SlotWidth && h <= SlotHeight
+}
+
 // plainWidth is how many tile columns the plain network over p lines occupies.
 func plainWidth(p int) int {
 	if twice(p) {
@@ -407,9 +441,14 @@ func PrioCollapses(edges []Edge) (out, in bool) {
 //
 // Band 0 is the head, the balancing butterfly, the concentrator and the tap
 // column, over P rows. Band 1 is the two tier balancers side by side, under it.
+// With QOut = 0 (spreads) the priority tier is empty and takes no columns:
+// buildPrio lays the residual tier at the slot's left edge.
 func prioExtent(pt Ports) (w, h int) {
 	band0 := colFirstStage + 2*stageCols(pt.P) + 1
-	band1 := Width(NextPow2(pt.QOut)) + Width(NextPow2(pt.M-pt.QOut))
+	band1 := Width(NextPow2(pt.M - pt.QOut))
+	if pt.QOut > 0 {
+		band1 += Width(NextPow2(pt.QOut))
+	}
 	h1 := NextPow2(pt.QOut)
 	if t := NextPow2(pt.M - pt.QOut); t > h1 {
 		h1 = t
@@ -582,7 +621,7 @@ func Build(dst []Op, edges []Edge, ox, oy int32) (ops []Op, pt Ports, ok bool) {
 	if !fits {
 		return ops, pt, false
 	}
-	if pt.QOut > 0 {
+	if pt.QOut > 0 || spreads(pt) {
 		return buildPrio(ops, edges, pt, ox, oy)
 	}
 
@@ -706,8 +745,8 @@ func Build(dst []Op, edges []Edge, ox, oy int32) (ops []Op, pt Ports, ok bool) {
 //     every spare port loops back and it has no dead end in it. That is what
 //     makes each tier exact at every load and not only at saturation: a
 //     dead-ended port re-routes flow asymmetrically under partial load, which
-//     TestDeadEndedSpareOutputsAreNotExactUnderPartialLoad records against the
-//     plain network.
+//     is why a shape with more inputs than outputs is built this way with an
+//     empty priority tier (spreads) rather than as a butterfly.
 //
 // BALANCE is not an optimisation and cannot be dropped for q = 1 even though
 // rank 0 carries min(S, 1) whatever the input looks like. It is what makes the
@@ -807,8 +846,200 @@ func KeepLanes(ops []Op) {
 	}
 }
 
-// buildPrio is Build for an edge list with priority outputs in it. The header
-// above is the construction; this is the wiring.
+// ---------------------------------------------------------------------------
+// Delay lines
+//
+// A RECOMPILE CAN BUILD A NETWORK WITH LESS ROOM IN IT THAN THE ONE IT
+// REPLACES. A shape with more inputs than outputs is the priority construction
+// (spreads) and the same balancer with one more output is the plain butterfly,
+// which is smaller, so adding an output to a backed-up 8->7 left 69 items with
+// nowhere to go and they went on the ground, where the butterfly it replaced
+// had taken everything back. The shapes cannot be made the same size: an exact
+// N > M balancer needs the third butterfly.
+//
+// So the room is added instead of the topology changed. A delay line is a
+// straight run of belt on a free row of the slot, under everything Build laid,
+// wired IN SERIES in front of one input: the visible input pairs with the
+// line's head, and the line's tail pairs with whatever the input paired with
+// before. Nothing about the network moves, no line of it carries anything it
+// did not carry, and what stands on a delay line reaches the first stage
+// through the input's own recv, so it is balanced like anything else that
+// arrives. It costs latency on that input and nothing else: the belts run at
+// the hidden speed.
+//
+// The guest adds them only when a rebuild's items did not fit (carry.go), so
+// a network that fits what it inherits is the ops Build emits and not one
+// more. They last until the cluster's next recompile, which starts from Build
+// again.
+//
+// EVERY GROWING EDIT HAS THE ROWS. Over every shape to 64x64, with every
+// count of priority outputs that fits, and every edit that adds a port, turns
+// one around or moves a flag, the successor's free rows hold the whole
+// difference in tiles even from a predecessor that was full: 88% of them at the
+// worst, an output of a 32-input balancer turned into its thirty-third input,
+// whose 64-line successor has eight free rows where a 32-line one has forty.
+// TestDelayLinesHoldEveryGrowingEdit.
+// ---------------------------------------------------------------------------
+
+// DelayBeltItems is what one belt of a delay line is certain to take back:
+// eight positions, four a lane. DelayRowBelts is how many belts a full row
+// carries between its two linked ends.
+const (
+	DelayBeltItems = 8
+	DelayRowBelts  = SlotWidth - 2
+)
+
+// DelayBelts is the fewest belts whose delay lines hold `positions` belt
+// positions, counting the two linked ends every line also has. lanes is 2 for
+// an ordinary network, whose leftover goes on either lane, and 1 for one lane
+// of a lane-keeping network's.
+//
+// THE ENDS ARE COUNTED, SO THAT A BACKED-UP BALANCER'S LINES DO NOT GROW BY
+// THEM AT EVERY REBUILD. A line sized to the leftover alone has two linked
+// belts of spare room on it; a balancer that is still backed up fills them; the
+// next recompile is then left holding the old leftover and that much more, and
+// lays the line a belt longer, every time. Sized with the ends in, a line that
+// fills to the brim comes back as exactly the same number of belts, because
+// the capacity is strictly increasing in the belts: TestDelayBeltsIsAFixedPoint.
+//
+// WHAT IS LEFT IS THE ROUNDING. A line is whole belts, so a leftover is rounded
+// up to eight and a balancer that stays full fills the difference. Between two
+// shapes whose networks differ by a number of items that is not a multiple of
+// eight, that is one belt per pair of rebuilds: M2's `gjam`, a jammed 3->3 with
+// an input taken away and put back, holds eight more items after each pair and
+// puts none on the ground, where the butterfly it used to be spilled eighteen
+// at each removal.
+//
+// WHAT AN END HOLDS IS MEASURED: half a belt, so the two of them one belt's
+// worth. Factorio 2.1.24, six lines of 4 to 30 belts filled past the brim by
+// insert_at at the 0.25 pitch: 7 belts took 64, 4 took 40, 27 took 224, 29
+// took 240, 30 took 248, and 31 belts over two lines took 264. Eight a belt
+// and eight a line, every time. The first cut of this function assumed a whole
+// belt an end and every leftover needed a second line for the difference.
+func DelayBelts(positions, lanes int) int {
+	if positions <= 0 {
+		return 0
+	}
+	per := (DelayBeltItems / 2) * lanes
+	b := (positions + per - 1) / per
+	for b > 1 && delayHolds(b-1, per) >= positions {
+		b--
+	}
+	return b
+}
+
+// delayHolds is the positions b belts of delay line hold at `per` a belt: the
+// belts, and for every line they make two linked ends of half a belt each.
+func delayHolds(b, per int) int {
+	return per*b + per*((b+DelayRowBelts-1)/DelayRowBelts)
+}
+
+// DelayRoom is how many delay lines a shape's slot has room for: the rows
+// under whatever Build lays for it.
+func DelayRoom(pt Ports) int {
+	if pt.N <= 0 || pt.M <= 0 {
+		return 0
+	}
+	h := pt.P
+	if pt.QOut > 0 || spreads(pt) {
+		_, h = prioExtent(pt)
+	}
+	if h >= SlotHeight {
+		return 0
+	}
+	return SlotHeight - h
+}
+
+// DelayLines appends delay lines carrying `belts` belts between them to a
+// network that already has `have` lines, and returns the ops and how many
+// lines it added. ops must be what Build returned for pt at (ox, oy), with any
+// earlier delay lines still on it.
+//
+// A LINE IS AS LONG AS IT HAS TO BE AND NO LONGER. Each takes a row and up to
+// DelayRowBelts belts, and the last one takes what is left, so a leftover of
+// one item costs a head, one belt and a tail rather than a row of thirty-two
+// entities: the marathon suite's 4x4 leaves one item over on 29 of its 100
+// input removals, and a recompile should not pay 3.5 ms of create_entity to
+// keep one plate.
+//
+// Line j stands in front of input j mod N, so the lines spread over the inputs
+// and a second line on one input goes in front of its first. The pairing is
+// the convention execute() reads: a linked belt's INPUT end names its partner.
+// The visible input is an input end, so re-pointing it at the new head and
+// handing its old partner to the new tail is the whole of the splice.
+//
+// No allocation beyond the append, and no package buffer touched.
+func DelayLines(ops []Op, pt Ports, have, belts int, ox, oy int32) ([]Op, int) {
+	room := DelayRoom(pt) - have
+	if belts <= 0 || room <= 0 {
+		return ops, 0
+	}
+	fx := float64(ox) + 0.5
+	fy := float64(oy) + 0.5 + float64(SlotHeight-DelayRoom(pt))
+	added := 0
+	for belts > 0 && added < room {
+		j := have + added
+		want, vi := j%pt.N, -1
+		for i := range ops {
+			if !ops[i].Visible || ops[i].Link != LinkInput {
+				continue
+			}
+			if want == 0 {
+				vi = i
+				break
+			}
+			want--
+		}
+		if vi < 0 {
+			break
+		}
+		n := belts
+		if n > DelayRowBelts {
+			n = DelayRowBelts
+		}
+		belts -= n
+		y := fy + float64(j)
+		ops = append(ops, Op{Proto: ProtoLinkedBelt, X: fx, Y: y, Dir: East,
+			Link: LinkOutput, Pair: -1})
+		head := int32(len(ops) - 1)
+		for x := 1; x <= n; x++ {
+			ops = append(ops, Op{Proto: ProtoBelt, X: fx + float64(x), Y: y,
+				Dir: East, Pair: -1})
+		}
+		ops = append(ops, Op{Proto: ProtoLinkedBelt, X: fx + float64(n+1),
+			Y: y, Dir: East, Link: LinkInput, Pair: ops[vi].Pair})
+		ops[vi].Pair = head
+		added++
+	}
+	return ops, added
+}
+
+// UndoDelayLines takes back the delay lines DelayLines appended at ops[from:]:
+// newest line first, the op that pairs with its head gets the partner its tail
+// was holding, and the ops are cut back to from. It is for an executor that
+// could not create them.
+func UndoDelayLines(ops []Op, from int) []Op {
+	end := len(ops)
+	for end > from {
+		tail := end - 1
+		head := tail - 1
+		for head > from && ops[head].Link != LinkOutput {
+			head--
+		}
+		for i := 0; i < head; i++ {
+			if ops[i].Link == LinkInput && ops[i].Pair == int32(head) {
+				ops[i].Pair = ops[tail].Pair
+			}
+		}
+		end = head
+	}
+	return ops[:from]
+}
+
+// buildPrio is Build for an edge list with priority outputs in it, and for a
+// shape with more inputs than outputs and none (spreads), where q = 0 and the
+// priority tier is empty. The header above is the construction; this is the
+// wiring.
 func buildPrio(ops []Op, edges []Edge, pt Ports, ox, oy int32) ([]Op, Ports, bool) {
 	p, q := pt.P, pt.QOut
 	mn := pt.M - q
@@ -853,7 +1084,13 @@ func buildPrio(ops []Op, edges []Edge, pt Ports, ox, oy int32) ([]Op, Ports, boo
 		ops[tapOp[i]].Pair = subOp[2*i]
 		portSend[i] = subOp[2*i+1]
 	}
-	ops = subAt(ops, mn, ox+int32(Width(NextPow2(q))), by)
+	// An empty priority tier (spreads) lays nothing and takes no columns, so
+	// the residual one starts at the slot's edge. prioExtent says the same.
+	rx := ox
+	if q > 0 {
+		rx += int32(Width(NextPow2(q)))
+	}
+	ops = subAt(ops, mn, rx, by)
 	for j := 0; j < mn; j++ {
 		ops[tapOp[q+j]].Pair = subOp[2*j]
 		portSend[q+j] = subOp[2*j+1]

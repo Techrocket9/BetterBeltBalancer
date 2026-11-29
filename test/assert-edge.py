@@ -76,6 +76,11 @@ COMPILED = re.compile(r"\[BBB\] compiled cluster (\d+) (\d+)->(\d+)")
 TORNDOWN = re.compile(r"\[BBB\] torn down cluster (\d+), returned (\d+) items")
 TOOKBACK = re.compile(r"\[BBB\] cluster (\d+) took back (\d+) items")
 SPILLED = re.compile(r"\[BBB\] spilled (\d+) items beside cluster (\d+)")
+NOFIT = re.compile(
+    r"\[BBB\] cluster (\d+) took back (\d+) items into its new network, "
+    r"(\d+) would not fit")
+KEPT = re.compile(
+    r"\[BBB\] cluster (\d+) kept (\d+) more items on (\d+) delay lines?")
 REFUSED = re.compile(r"\[BBB\] refused a part on the hidden surface")
 MERGED = re.compile(
     r"\[BBB\] forces merged: (\d+) -> (\d+), (\d+) parts remapped, (\d+) clusters"
@@ -181,11 +186,14 @@ PROBE_WANT = [
 ]
 
 # What taking a balancer apart BY HAND must put somewhere other than back in the
-# machine. Nine shrinks into ever-smaller networks, so the reinsertion runs out
-# of room and the overflow falls through -- to the miner where there is one, and
-# to the floor here, because a headless run has no player. The bound is a FLOOR
-# rather than a ceiling: it is the assertion that the quantity the miner's pocket
-# redirects is real, on a leg that would otherwise pass vacuously.
+# network it rebuilds. Nine shrinks into ever-smaller networks, so the
+# reinsertion runs out of room and the overflow falls through -- to the miner
+# where there is one. A headless run has no player, and since 2026-11-28 an
+# overflow nobody mined out is not put on the floor: it waits on delay lines
+# inside the machine (carry.go, delayRest) and reaches the world when the last
+# network goes. The bound is a FLOOR rather than a ceiling: it is the assertion
+# that the quantity the miner's pocket redirects is real, on a leg that would
+# otherwise pass vacuously. It is read off the guest's own "would not fit".
 HAND_OVERFLOW_MIN = 10
 
 # The placement probe's samples. Every one is taken in a tick where the world is
@@ -449,8 +457,11 @@ SHRINK_GROUND_BOUND = 40
 # THE PORT-BOUNDARY SHRINK, and this one is a FLOOR. Two outputs to three and
 # back takes P from 2 to 4 and down to 2 again, so the network the recompile
 # builds really is half the one it drained and the reinsertion really does run
-# out of room. That overflow is what the miner's pocket redirects; headless has
-# no player, so it lands on the ground and is counted here.
+# out of room. Until 2026-11-28 that overflow went to the miner where there
+# was one and to the ground here, where there is none, and was counted there.
+# Since then the rebuilt machine keeps it on delay lines, whoever mined the
+# belt, so it is read off the guest's own "would not fit" and the ground must
+# stay as it was.
 #
 # A floor rather than a ceiling for the same reason the by-hand leg's is: a leg
 # where the shrink happened to fit would satisfy every other assertion in this
@@ -705,11 +716,16 @@ def main():
     # TWO WINDOWS MAY SPILL AND NOTHING ELSE MAY. The first is the removal above.
     # The second is the by-hand teardown below it, whose SHRINKS overflow into a
     # smaller machine on purpose -- that overflow is the miner's where there is a
-    # miner, and this suite has none, so it lands on the floor and is counted
-    # here rather than treated as a leak.
+    # miner. This suite has none, so the overflow waits on delay lines while a
+    # network is standing and lands on the floor when the last one goes, where
+    # it is counted here rather than treated as a leak.
     windows = {"remove begin": "removal", "hand mine": "hand",
                "bmin-remove begin": "bmin", "frepc-no begin": "frepd"}
     spills = {"removal": [], "hand": [], "bmin": [], "frepd": []}
+    # What each window's rebuilds could not take back, and what they kept on
+    # delay lines, keyed by cluster so that the two can be paired.
+    nofit = {"removal": {}, "hand": {}, "bmin": {}, "frepd": {}}
+    kept = {"removal": {}, "hand": {}, "bmin": {}, "frepd": {}}
     phase = None
     for line in lines:
         opened = next((v for k, v in windows.items()
@@ -724,6 +740,12 @@ def main():
         s = SPILLED.search(line)
         if s and phase:
             spills[phase].append(int(s.group(1)))
+        s = NOFIT.search(line)
+        if s and phase:
+            nofit[phase][s.group(1)] = int(s.group(3))
+        s = KEPT.search(line)
+        if s and phase:
+            kept[phase][s.group(1)] = int(s.group(2))
     removal, hand = spills["removal"], spills["hand"]
     bmin, frepd_sp = spills["bmin"], spills["frepd"]
     inside = removal + hand + bmin + frepd_sp
@@ -776,21 +798,38 @@ def main():
     for tag in ("pre-bmin-remove", "post-bmin-remove"):
         if tag not in ground:
             fail("the port-boundary leg did not run: %s is missing" % tag)
-    overflow = ground["post-bmin-remove"] - ground["pre-bmin-remove"]
+    #
+    # SINCE 2026-11-28 THE OVERFLOW OF A BELT'S REMOVAL IS NOT ON THE FLOOR AND
+    # NOT IN ANYBODY'S INVENTORY. The rebuilt network keeps it on delay lines
+    # in front of its inputs (carry.go, delayRest). That is so whether nobody
+    # mined the belt, as here, or a player did: a belt mined BESIDE a balancer
+    # leaves the balancer's contents in the balancer, and `curs` band (d2) is
+    # this leg with a player in it. The quantity is the same one and is read
+    # off the guest's "would not fit".
+    on_ground = ground["post-bmin-remove"] - ground["pre-bmin-remove"]
+    overflow = sum(nofit["bmin"].values())
+    held = sum(kept["bmin"].values())
     print("an OUTPUT BELT placed on a running balancer and then mined again:")
     print("  P went 2 -> 4 on the placement and 4 -> 2 on the removal")
-    print("  items on the ground from the removal: %d (floor %d)"
+    print("  the smaller network could not take back %d items (floor %d)"
           % (overflow, BMIN_OVERFLOW_MIN))
-    print("  (with a player, all %d go to the miner before the floor)" % overflow)
+    print("  kept on delay lines: %d; on the ground: %d" % (held, on_ground))
+    print("  (with a player the same: a belt mined beside a balancer leaves "
+          "the balancer's contents in it)")
     if overflow < BMIN_OVERFLOW_MIN:
         fail("mining the output belt off a saturated balancer overflowed by %d "
              "items, under the %d floor: this rig did not cross the port "
              "boundary full, so it says nothing about where a shrink's overflow "
              "goes -- which is exactly the hole the `shrk` leg left"
              % (overflow, BMIN_OVERFLOW_MIN))
-    if not bmin:
-        fail("the port-boundary removal reached no spill at all: either the rig "
-             "was empty or the overflow went somewhere this suite cannot see")
+    if held != overflow:
+        fail("the port-boundary removal left %d items over and kept %d on delay "
+             "lines: with no miner to offer them to, all of it stays in the "
+             "machine" % (overflow, held))
+    if on_ground != 0 or bmin:
+        fail("the port-boundary removal put %d items on the ground (%d spill "
+             "line(s)): an overflow nobody mined out waits on delay lines"
+             % (on_ground, len(bmin)))
     print()
 
     # ---- taking a balancer apart BY HAND -------------------------------------
@@ -802,10 +841,13 @@ def main():
     # until 2026-08-02 was the ONLY thing that happened to it, because the miner
     # was recorded on the dissolve alone. The dissolve then got the dregs.
     #
-    # Headless has no player, so the overflow still lands on the floor here. What
-    # is pinned is that it is a REAL quantity: a leg where every shrink happened
-    # to fit would satisfy every other assertion in this suite and would say
-    # nothing at all about the thing that was fixed.
+    # Headless has no player. Until 2026-11-28 the overflow of every shrink
+    # landed on the floor here; since then each rebuilt network keeps its
+    # overflow on delay lines, the next shrink drains them with the rest, and
+    # the floor gets all of it at once when the last network goes. What is
+    # pinned is that the overflow is a REAL quantity: a leg where every shrink
+    # happened to fit would satisfy every other assertion in this suite and
+    # would say nothing at all about the thing that was fixed.
     hand_tags = ["pre-hand"] + ["hand-%d" % i for i in range(1, 11)]
     if any(t not in ground for t in hand_tags):
         fail("the by-hand teardown leg did not run: %s"
@@ -814,17 +856,36 @@ def main():
     print("taking a saturated balancer apart ONE PART PER TICK:")
     print("  cumulative on the ground: %s"
           % " ".join("%s=%d" % (t, g) for t, g in zip(hand_tags, steps)))
-    shrink_overflow = ground["hand-9"] - ground["pre-hand"]
-    dissolve = ground["hand-10"] - ground["hand-9"]
-    print("  the nine SHRINKS put %d items there and the dissolve %d"
-          % (shrink_overflow, dissolve))
-    print("  (with a player, all %d go to the miner before the floor)"
-          % (shrink_overflow + dissolve))
+    # A shrink's overflow includes what the shrink before it kept, so the
+    # figures are not summed: the largest one is how much the reinsertion was
+    # ever short by.
+    left = sorted(nofit["hand"].values())
+    shrink_overflow = left[-1] if left else 0
+    # What came back is read off the spill line and not off the ground count:
+    # a spill may land on a belt, which the ground count does not see.
+    back = sum(hand)
+    print("  %d of the shrinks left items over (%s), each kept on delay lines; "
+          "%d were spilled when the last network went"
+          % (len(left), " ".join(str(n) for n in left), back))
+    print("  (with a player, every shrink's overflow goes to the miner instead)")
     if shrink_overflow < HAND_OVERFLOW_MIN:
-        fail("the nine shrinks overflowed by %d items, under the %d floor: "
+        fail("the shrinks overflowed by at most %d items, under the %d floor: "
              "this rig was not full enough for the by-hand teardown to say "
              "anything about where a shrink's overflow goes"
              % (shrink_overflow, HAND_OVERFLOW_MIN))
+    for cid, n in sorted(nofit["hand"].items()):
+        if kept["hand"].get(cid) != n:
+            fail("cluster %s was left with %d items by a shrink and kept %s on "
+                 "delay lines: with no miner, all of it stays in the machine"
+                 % (cid, n, kept["hand"].get(cid)))
+    if len(hand) != 1:
+        fail("the by-hand teardown spilled %d times, expected once: a shrink "
+             "with a network left standing keeps its overflow, and the last "
+             "network's contents come back to the world" % len(hand))
+    if back < shrink_overflow:
+        fail("the by-hand teardown spilled %d items when its last network "
+             "went and its shrinks were holding %d on delay lines: what is kept "
+             "must come back when the machine goes" % (back, shrink_overflow))
     print()
 
     # ---- the insert arithmetic, pinned against a real inventory --------------

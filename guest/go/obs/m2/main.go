@@ -47,6 +47,21 @@
 //	         draining >9,000 items while its peers got ~80)
 //	block    4 in, 4 out, but the fourth output has nowhere to go
 //	regrow   3 in, 4 out; a fourth input belt is added at tick 900, under load
+//	g8to7    8 in, 7 out, saturated, so it is backed up: more arrives than can
+//	         leave. An EIGHTH OUTPUT is added at tick 900. The 8->7 is the
+//	         priority construction with an empty priority tier (plan.spreads)
+//	         and the 8->8 it becomes is the plain butterfly, which is smaller,
+//	         so the rebuild inherits more than it has room for. Nothing may go
+//	         on the ground: the leftover waits on delay lines inside the slot
+//	g3to2    the same edit at the smallest size it happens at, 3->2 to 3->3
+//	gjam     a 3->2 whose outputs go NOWHERE, so it is jammed solid, given a
+//	         third output that goes nowhere either at tick 900. Its delay lines
+//	         cannot drain. An input belt is then taken away and put back four
+//	         times: eight rebuilds of a network that stays full, each of which
+//	         re-lays the lines. A line is whole belts, so a rebuild rounds up
+//	         and the jam fills the difference: one belt a pair is the bound,
+//	         where a line that also re-counted its two ends at every rebuild
+//	         let a blocked balancer swallow far more each time
 //	xsurf    sat4 again on a SECOND surface, because the network lives on a third
 //	         one and linked belts are the only thing joining them
 //
@@ -58,8 +73,17 @@
 //	sq3      3 in, 3 out. P=4, Loop=1: the smallest square shape that is not a
 //	         power of two, and probably the most common balancer anyone builds
 //	a2to3    2 in, 3 out. P=4, Loop=1; each output gets 2/3 of a belt
-//	a5to3    5 in, 3 out. P=8, Loop=3 and TWO DEAD-ENDED output ports -- the
-//	         blocking regime no linear model can express
+//	a5to3    5 in, 3 out, saturated. P=8, Loop=3. Built plain it had TWO
+//	         DEAD-ENDED output ports, the blocking regime no linear model can
+//	         express; since spreads it is the priority construction with an
+//	         empty priority tier, and the rig asks the same question of it
+//	a6to4s   6 in, 4 out, only the sixth input fed: one belt into four
+//	         outputs, a quarter each. The plain network over this shape
+//	         dead-ended two spare ports and delivered 1/6, 1/6, 1/3, 1/3 of a
+//	         belt; it is built by the priority construction since spreads
+//	a6to4t   6 in, 4 out, every input through a normal-tier belt: two belts
+//	         into four outputs, a half each, where the plain network delivered
+//	         1/3, 1/3, 2/3, 2/3. The shape a player reported uneven
 //	n9m9     9 in, 9 out. P=16: the first FOUR-stage butterfly, three jumper
 //	         blocks, ever built in a real game
 //	fdbk     a literal feedback loop: a third output belt curls round through the
@@ -288,6 +312,11 @@ type rigCfg struct {
 	// growTo is the input row `regrow` adds at tick 900.
 	growTo int
 
+	// growOut is the 1-based output row built at tick 900 rather than at
+	// create. Its slot is reported from the start and has nothing behind it
+	// until then.
+	growOut int
+
 	// otherSurface puts the rig on surface b.
 	otherSurface bool
 
@@ -338,12 +367,17 @@ var rigs = []rigCfg{
 	{name: "starve", rows: 4, ins: 4, outs: 4, fed: []int{1}},
 	{name: "block", rows: 4, ins: 4, outs: 4, blocked: []int{4}},
 	{name: "regrow", rows: 4, ins: 3, outs: 4, growTo: 4},
+	{name: "g8to7", rows: 8, ins: 8, outs: 8, growOut: 8},
+	{name: "g3to2", rows: 3, ins: 3, outs: 3, growOut: 3},
+	{name: "gjam", rows: 3, ins: 3, outs: 3, growOut: 3, blocked: []int{1, 2, 3}},
 	{name: "xsurf", rows: 4, ins: 4, outs: 4, otherSurface: true},
 
 	// the shape band
 	{name: "sq3", rows: 3, ins: 3, outs: 3},
 	{name: "a2to3", rows: 3, ins: 2, outs: 3},
 	{name: "a5to3", rows: 5, ins: 5, outs: 3},
+	{name: "a6to4s", rows: 6, ins: 6, outs: 4, fed: []int{6}},
+	{name: "a6to4t", outs: 4, build: buildA6to4t},
 	{name: "n9m9", rows: 9, ins: 9, outs: 9, span: 16},
 	{name: "tslow", outs: 4, build: buildTslow},
 	{name: "fdbk", outs: 2, build: buildFdbk},
@@ -489,6 +523,9 @@ func buildRig(c *rigCfg) rigState {
 		buildInputRow(s, c.base+i-1, c.isFed(i))
 	}
 	for i := 1; i <= c.outs; i++ {
+		if i == c.growOut {
+			continue // built at tick 900, by grow
+		}
 		st.outs[i-1] = buildOutputRow(s, c.base+i-1, c.isBlocked(i))
 	}
 	return st
@@ -524,6 +561,27 @@ func buildTslow(s fkapi.LuaSurface, base int) []harness.XY {
 	}
 	beltsX(s, slowBelt, &dirE, 2, 4, base+3)
 	out[3] = sink(s, 5, base+3)
+	return out
+}
+
+// a6to4t: 6 in, 4 out, every input fed through a normal-tier belt, so each
+// carries exactly a third of an express one and the six together two belts.
+// PARTIAL LOAD ON A SHAPE WITH MORE INPUTS THAN OUTPUTS, which no rig drove
+// before a player found it uneven: the four outputs must take half a belt each.
+func buildA6to4t(s fkapi.LuaSurface, base int) []harness.XY {
+	out := make([]harness.XY, 4)
+	for i := 0; i <= 5; i++ {
+		put(s, part, 0, base+i, nil, "")
+		put(s, part, 1, base+i, nil, "")
+	}
+	for i := 0; i <= 5; i++ {
+		sourceE(s, -5, base+i)
+		beltsX(s, slowBelt, &dirE, -3, -1, base+i)
+	}
+	for i := 0; i <= 3; i++ {
+		beltsX(s, belt, &dirE, 2, 4, base+i)
+		out[i] = sink(s, 5, base+i)
+	}
 	return out
 }
 
@@ -1227,12 +1285,50 @@ func grow() {
 	}
 	buildInputRow(surfaceOf(c), c.base+c.growTo-1, true)
 	out.Open("regrow: input ").I(int64(c.growTo)).S(" added at tick ").U(harness.Tick()).End()
+	// The grow band: an output added to a balancer that is backed up.
+	for i := range rigs {
+		g := &rigs[i]
+		if g.growOut == 0 {
+			continue
+		}
+		built[i].outs[g.growOut-1] = buildOutputRow(surfaceOf(g), g.base+g.growOut-1,
+			g.isBlocked(g.growOut))
+		out.Open("grow rig=").S(g.name).S(" output ").I(int64(g.growOut)).
+			S(" added at tick ").U(harness.Tick()).End()
+	}
 	// The nest's outer balancer gains an unfed input, which moves its
 	// fingerprint and nothing about the inner one's.
 	if nestBase != 0 {
 		put(harness.Surface(surfA), belt, -1, nestBase+2, &dirE, "")
 		out.Open("nest: outer input added at tick ").U(harness.Tick()).End()
 	}
+}
+
+// jamDrop and jamRestore take the first input belt off `gjam` and put it back.
+// Each is a rebuild of a network that is full and stays full, with delay lines
+// on it, and the pair returns it to the shape it had. Script removals, so no
+// player is credited and what will not fit stays on the lines.
+func jamDrop() {
+	c, ok := rigByName("gjam")
+	if !ok {
+		return
+	}
+	b, found := harness.FindAt(surfaceOf(c), -1, c.base, "", "transport-belt")
+	if !found {
+		out.Open("jam drop: no input belt found").End()
+		return
+	}
+	harness.Destroy(b, true)
+	out.Open("jam drop at tick ").U(harness.Tick()).End()
+}
+
+func jamRestore() {
+	c, ok := rigByName("gjam")
+	if !ok {
+		return
+	}
+	put(surfaceOf(c), belt, -1, c.base, &dirE, "")
+	out.Open("jam restore at tick ").U(harness.Tick()).End()
 }
 
 func lossCheck() {
@@ -1314,8 +1410,19 @@ var schedule = []harness.Step{
 	{Tick: 662, Do: func() { timeRestore("sat8") }},
 	{Tick: 664, Do: timedEnd},
 	{Tick: 900, Do: grow},
+	// `gjam`: four remove-and-restore pairs, a hundred ticks apart so that the
+	// jam has refilled whatever a rebuild left empty, and none of them in the
+	// tick the loss check counts the world in.
+	{Tick: 1000, Do: jamDrop},
+	{Tick: 1100, Do: jamRestore},
 	{Tick: 1200, Do: lossCheck},
+	{Tick: 1300, Do: jamDrop},
+	{Tick: 1400, Do: jamRestore},
+	{Tick: 1500, Do: jamDrop},
+	{Tick: 1600, Do: jamRestore},
 	{Tick: 1800, Do: func() { report(1800) }},
+	{Tick: 2000, Do: jamDrop},
+	{Tick: 2100, Do: jamRestore},
 	// Five lane samples spread over the measurement window. One would be a
 	// snapshot of a belt that happens to have a gap in it; five is a statement
 	// about where the items live.

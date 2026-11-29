@@ -97,6 +97,11 @@ OFFERED = re.compile(
 POCKETED = re.compile(
     r"\[BBB\] cluster (\d+) was mined by player (\d+); pocketed (\d+) items")
 SPILLED = re.compile(r"\[BBB\] .*spilled (\d+) items")
+NOFIT = re.compile(
+    r"\[BBB\] cluster (\d+) took back (\d+) items into its new network, "
+    r"(\d+) would not fit")
+KEPT = re.compile(
+    r"\[BBB\] cluster (\d+) kept (\d+) more items on (\d+) delay lines?")
 TORNDOWN = re.compile(r"\[BBB\] torn down cluster (\d+), returned (\d+) items")
 COMPILED = re.compile(
     r"\[BBB\] compiled cluster (\d+) (\d+)->(\d+) over (\d+) ports, (\d+) entities")
@@ -589,25 +594,44 @@ def main():
     if not mined or mined[0][0] != "true":
         fail.append("band (d2)'s belt was not mined by the player")
     win = window("gesture begin name=bmin-mine", "audited tag=post-bmin-mine")
+    # THE SECOND FIELD REPORT, AND SINCE 2026-11-29 ITS ANSWER IS "NOTHING
+    # HAPPENS". A player lays an output belt on a running balancer and mines it
+    # again; P goes 4 -> 2, the halved machine cannot take back what it held,
+    # and that overflow first went on the floor and then, from 2026-08-02, to
+    # the miner. A belt mined BESIDE a balancer is not the balancer being taken
+    # apart, though, and now that the machine can keep its overflow on delay
+    # lines it does (carry.go, carryPool.beside): the player gets the belt they
+    # picked up and its own cargo, and the balancer keeps the balancer's items.
+    # The pocket is still what a mined PART pays, which is band (d1) below.
     offered = [int(g[1]) for g in find(OFFERED, win)]
     pocketed = [int(g[2]) for g in find(POCKETED, win)]
-    print("  bmin offered=%s pocketed=%s" % (offered, pocketed))
-    if offered != pocketed or len(offered) != 1:
-        fail.append("band (d2) offered %s and pocketed %s: the port boundary "
-                    "this rig crosses (P 4 -> 2) is the second field report, "
-                    "and what will not fit in the halved machine goes to the "
-                    "player who mined it" % (offered, pocketed))
+    left = [int(g[2]) for g in find(NOFIT, win)]
+    held = [int(g[1]) for g in find(KEPT, win)]
+    print("  bmin left over %s, kept on delay lines %s, offered=%s pocketed=%s"
+          % (left, held, offered, pocketed))
+    if len(left) != 1 or left[0] < 1:
+        fail.append("band (d2) left %s over: the port boundary this rig crosses "
+                    "(P 4 -> 2) is the second field report, and a removal that "
+                    "fits says nothing about where the rest goes" % left)
+    if held != left:
+        fail.append("band (d2) left %s over and kept %s on delay lines: a belt "
+                    "mined beside a balancer leaves the balancer's contents in "
+                    "the balancer" % (left, held))
+    if offered or pocketed:
+        fail.append("band (d2) offered %s and pocketed %s: with room on the "
+                    "delay lines nothing of the machine's goes to the player who "
+                    "picked up a belt beside it" % (offered, pocketed))
     # THE BASELINE IS THE MINE'S OWN SAMPLE AND NOT THE ONE BEFORE THE GESTURE.
     # `mine_entity` hands the player the mined belt's OWN CARGO inside the
-    # dispatch -- eight items off a saturated express belt -- and the pocket
-    # arrives a tick later out of the deferred flush. Measuring from before the
-    # click counts both and reads a correct pocket as eight too many.
+    # dispatch -- eight items off a saturated express belt -- and the flush runs
+    # a tick later. Across that flush the player must gain nothing.
     mid, after = need("bmin-mine"), need("bmin-1")
-    if mid and after and pocketed:
-        if after[PLATE] - mid[PLATE] != pocketed[0]:
+    if mid and after:
+        if after[PLATE] != mid[PLATE]:
             fail.append("band (d2): the player gained %d plates across the "
-                        "flush and the mod says it pocketed %d"
-                        % (after[PLATE] - mid[PLATE], pocketed[0]))
+                        "flush that rebuilt the balancer, and a belt mined "
+                        "beside one hands over nothing of the machine's"
+                        % (after[PLATE] - mid[PLATE]))
 
     steps = find(POCKMINE, lines)
     print("  pock steps=%d" % len(steps))
@@ -736,14 +760,31 @@ def main():
         fail.append("band (h3) compiled %s and releasing the port takes the "
                     "machine back to a 2->2 over two ports"
                     % [(g[1], g[2], g[3]) for g in got])
+    # Releasing a port HALVES the butterfly -- P goes 4 -> 2 -- so a machine
+    # that was full has more than the successor can hold. Until 2026-11-28 that
+    # went on the ground, the one spill this suite allowed, because nobody MINED
+    # anything: the player laid a belt, so there is no miner to credit. Since
+    # then a leftover nobody mined out waits on delay lines inside the machine
+    # (carry.go, delayRest), and laying a belt costs the floor nothing. The
+    # quantity is still pinned, so that a release that happened to fit cannot
+    # pass for one that was kept.
     spilled = [int(g[0]) for g in find(SPILLED, win)]
-    print("  curve release spilled %s" % spilled)
-    if len(spilled) != 1 or spilled[0] < 1:
-        fail.append("band (h3) spilled %s. Releasing a port HALVES the butterfly "
-                    "-- P goes 4 -> 2 -- so a machine that was full has more than "
-                    "the successor can hold, and what will not fit reaches the "
-                    "ground. That is the ordinary teardown policy and it is the "
-                    "price of every release in this band" % spilled)
+    left = [int(g[2]) for g in find(NOFIT, win)]
+    held = [int(g[1]) for g in find(KEPT, win)]
+    print("  curve release left over %s, kept on delay lines %s, spilled %s"
+          % (left, held, spilled))
+    if len(left) != 1 or left[0] < 1:
+        fail.append("band (h3) left %s over. Releasing a port HALVES the "
+                    "butterfly -- P goes 4 -> 2 -- so a machine that was full has "
+                    "more than the successor can hold; a release that fits says "
+                    "nothing about where the rest goes" % left)
+    if held != left:
+        fail.append("band (h3) left %s over and kept %s on delay lines: nobody "
+                    "mined anything, so all of it stays in the machine"
+                    % (left, held))
+    if spilled:
+        fail.append("band (h3) spilled %s: laying a belt behind a face belt "
+                    "must not put anything on the ground" % spilled)
 
     # ---- (i) a linked belt at the rear ------------------------------------
     #
@@ -904,28 +945,25 @@ def main():
     # ---- the whole run -----------------------------------------------------
     #
     # NOTHING REACHES THE FLOOR IN THIS SUITE, and that is a headline rather than
-    # a formality. Every removal here was made by a PLAYER, so everything a
-    # machine could not take back is offered to that player first -- where the
-    # `edge` suite's twin of band (d2) puts 124 of the same 128 items on the
-    # ground, because a headless --create has nobody to offer them to.
+    # a formality. Every removal here was made by a PLAYER: what a machine
+    # could not take back after one of its PARTS was mined is offered to that
+    # player first, and what it could not take back after a belt beside it was
+    # mined, or laid, waits on delay lines inside it.
     ground = {tag: samples[tag]["ground"] for tag in order
               if samples[tag].get("ground")}
     print("  ground non-zero at %s" % (ground or "no tag"))
     if ground:
         fail.append("items reached the ground at %s. Every removal in this "
-                    "suite was made by a player, and a player is offered what "
-                    "no network could take before the floor" % ground)
-    # ... AND THE MOD SPILLS IN EXACTLY ONE WINDOW, which is band (h3)'s release.
-    # That one is a machine getting SMALLER -- a port taken off a full balancer,
-    # P 4 -> 2 -- which is the ordinary teardown policy and not a gesture anybody
-    # is being credited for. Everywhere else a spill is a defect, and the window
-    # is named rather than the check weakened: `edge` scopes its own four the
-    # same way.
+                    "suite was made by a player: a mined part's overflow is the "
+                    "miner's and a belt's stays in the machine" % ground)
+    # ... AND THE MOD SPILLS NOWHERE AT ALL. Band (h3)'s release was the one
+    # window that did, a port taken off a full balancer by a belt nobody mined;
+    # since 2026-11-28 that leftover is kept on delay lines, so a spill line
+    # anywhere in this suite is a defect.
     stray = [(n, m.group(1)) for n, m in
-             ((n, SPILLED.search(l)) for n, l in enumerate(lines)) if m
-             and not (relwin and relwin[0] <= n <= relwin[1])]
+             ((n, SPILLED.search(l)) for n, l in enumerate(lines)) if m]
     if stray:
-        fail.append("the mod spilled outside band (h3)'s release: %s" % stray)
+        fail.append("the mod spilled: %s" % stray)
 
     for f in fail:
         print("FAIL: " + f)

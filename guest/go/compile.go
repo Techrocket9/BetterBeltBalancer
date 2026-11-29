@@ -1207,7 +1207,15 @@ func compile(root uint32) bool {
 	// drained out of the network(s) this one succeeds goes back INSIDE it --
 	// entBuf is parallel to ops, so the fill order is plan order and needs no
 	// second look at the world. See carry.go.
-	takeCarry(root, tiles[0].s, force, x0, y0, x1, y1, hadNet, ops, entBuf)
+	if takeCarry(root, tiles[0].s, force, x0, y0, x1, y1, hadNet, ops, entBuf) > 0 {
+		// Something would not fit. It stays in the machine, on delay lines in
+		// front of the inputs, rather than going on the floor (carry.go).
+		ops = delayRest(root, tiles[0].s, force, x0, y0, x1, y1, hadNet, ops, pt, ox, oy, hid)
+		opBuf = ops
+		ni := nets[root]
+		ni.ents = uint32(len(ops))
+		nets[root] = ni
+	}
 	if verboseLog {
 		logStart("compiled cluster ")
 		logU(root)
@@ -1283,6 +1291,88 @@ func execute(ops []plan.Op, vis, hid fkapi.LuaSurface, force uint32) bool {
 		}
 	}
 	return true
+}
+
+// executeMore creates ops[from:], which are delay lines (plan.DelayLines), on
+// the hidden surface and splices them in: every input end that names one of
+// them is connected, the visible inputs first because they are earlier in the
+// list, and `connect_linked_belts` takes an end off whatever it was paired with
+// before it pairs it again.
+//
+// A create that returns nil takes back only what this call created. The
+// network is standing and holding its items, so execute()'s unwind is not the
+// answer here; the caller undoes the splice in the ops and relinks.
+func executeMore(ops []plan.Op, from int, hid fkapi.LuaSurface, force uint32) bool {
+	for i := from; i < len(ops); i++ {
+		o := &ops[i]
+		h, err := hid.CreateEntity(createArgs(protoName(o.Proto), o.X, o.Y, o.Dir, linkName(o.Link), force))
+		if err != nil || h == nil {
+			logErrStart("create_entity returned nil for a delay line's ")
+			logS(protoName(o.Proto))
+			logS(" at ")
+			logF1(o.X)
+			logS(",")
+			logF1(o.Y)
+			logS(" -- the leftover is not kept")
+			logEnd()
+			for j := from; j < len(entBuf); j++ {
+				e := fkapi.LuaEntity{Object: entBuf[j]}
+				_, _ = e.Destroy(fkapi.LuaEntityDestroyArgs{})
+			}
+			entBuf = entBuf[:from]
+			return false
+		}
+		statCreates++
+		entBuf = append(entBuf, *h)
+	}
+	for i := range ops {
+		if ops[i].Link != plan.LinkInput || ops[i].Pair < 0 {
+			continue
+		}
+		if i < from && int(ops[i].Pair) < from {
+			continue
+		}
+		e := fkapi.LuaEntity{Object: entBuf[i]}
+		nb := entBuf[ops[i].Pair]
+		if err := e.ConnectLinkedBelts(&nb); err != nil {
+			logErrStart("connect_linked_belts failed on a delay line at op ")
+			logU(uint32(i))
+			logS(" -- the leftover is not kept")
+			logEnd()
+			for j := from; j < len(entBuf); j++ {
+				d := fkapi.LuaEntity{Object: entBuf[j]}
+				_, _ = d.Destroy(fkapi.LuaEntityDestroyArgs{})
+			}
+			entBuf = entBuf[:from]
+			return false
+		}
+	}
+	return true
+}
+
+// relink connects every visible input to the partner its op names. It is what
+// puts the inputs back after a delay line that could not be created was
+// undone: destroying a line's head leaves the input it was spliced onto paired
+// with nothing.
+//
+// A reconnect that fails here leaves an input paired with nothing, and nothing
+// else would ever say so: the fingerprint has not moved and an audit counts
+// interfaces, not partners. So it is an `error:`, which fails any test run and
+// is the line a bug report would carry.
+func relink(ops []plan.Op) {
+	for i := range ops {
+		if !ops[i].Visible || ops[i].Link != plan.LinkInput || ops[i].Pair < 0 {
+			continue
+		}
+		e := fkapi.LuaEntity{Object: entBuf[i]}
+		nb := entBuf[ops[i].Pair]
+		if err := e.ConnectLinkedBelts(&nb); err != nil {
+			logErrStart("an input at op ")
+			logU(uint32(i))
+			logS(" could not be reconnected after a delay line was undone -- that input is dead until this cluster is next rebuilt")
+			logEnd()
+		}
+	}
 }
 
 // prioName renders plan's own -1/0/+1 as the engine's words. "left" and "right"

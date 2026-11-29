@@ -19,10 +19,13 @@ import (
 // satisfied by any layout that does not collide. A digest over the ops is the
 // only thing that sees a splitter that moved one tile.
 //
-// The digests below were taken at fdf49b9, the commit before Build learned the
+// The digests were first taken at fdf49b9, the commit before Build learned the
 // word Prio, and they are a record rather than an expectation: a change that
 // moves one is a change to the shipped network and belongs in a commit that
-// says so and re-measures what CLAUDE.md records.
+// says so and re-measures what CLAUDE.md records. goldendata_test.go's header
+// lists the two re-takes. Since spreads, an n > m row with two or more outputs
+// is the priority construction with an empty priority tier, so "plain" in the
+// names below means "no flag in the edge list" rather than "the butterfly".
 
 // opDigest is FNV-1a over every field of every op, in order. Positions go in as
 // their IEEE bits rather than as text, so a tile-and-a-half is not rounded into

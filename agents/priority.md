@@ -143,7 +143,7 @@ Entities, and how many items the network can be given back. The second column is
 | 4->4 | 44 | 277 | 1 | 71 | 442 | 1.60x | 165 |
 | 4->4 | 44 | 277 | 2 | 58 | 362 | 1.31x | 85 |
 | 3->5 | 116 | 746 | 1 | 143 | 912 | 1.22x | 166 |
-| 5->3 | 118 | 757 | 1 | 128 | 816 | 1.08x | 59 |
+| 5->3 | 142 | 906 | 1 | 128 | 816 | 0.90x | **-90** |
 | 8->8 | 128 | 810 | 1 | 199 | 1253 | 1.55x | 443 |
 | 8->8 | 128 | 810 | 2 | 203 | 1280 | 1.58x | 470 |
 | 8->8 | 128 | 810 | 4 | 176 | 1109 | 1.37x | 299 |
@@ -151,6 +151,8 @@ Entities, and how many items the network can be given back. The second column is
 | 32->32 | 832 | 5290 | 1 | 1267 | 8037 | 1.52x | 2747 |
 
 **The plain columns moved on 2026-11-05 and the priority columns did not.** The plain network over 3 to 32 lines is two butterflies deep since then (`plan.go`, `twice`), so its entity count and what it takes back grew and every residual bound shrank; the priority construction was already two butterflies deep and its tier balancers are laid by `subAt`, which `twice` does not touch. Two lines (one splitter) and 64 lines (too wide for two) are unchanged. The growth column is priority takes back over plain takes back, as before. Before that date the plain 4->4 was 32 entities taking back 192, the 8->8 84 and 512, the 16->16 208 and 1280, and the 32->32 496 and 3072.
+
+**The 5->3 row moved again on 2026-11-28, and its "plain" columns are no longer the butterfly.** A shape with more inputs than outputs and no flag is built by this construction with an empty priority tier since then (`plan.go`, `spreads`; "What the model found about the plain network" below has why). The no-flag 5->3 is 142 entities taking back 906, where the butterfly was 118 and 757, and its first flag SHRINKS it to 816: the residual bound is negative, a toggle ON on it is the direction the spill guard refuses when the machine is full, and `prioFitsWhatIsStanding` compares two capacities rather than asking which way the flag moved, so it needed no change. The other rows are `n <= m` and did not move.
 
 The entity count is **not monotone in q**, and that is the tier balancers rather than an error: a 4x4 costs more with one priority port than with two, because one leaves three normal ports and a square butterfly over three ports is four rows with a loopback in it, where two and two are a pair of single-splitter blocks.
 
@@ -189,14 +191,20 @@ The two writers of the flag are the toggle, which is guarded, and `recoverPriori
 
 ## What the model found about the plain network
 
-Two results about the network this mod already ships, neither of them measured in a game, because no rig anywhere drives either shape. Both are recorded as tests in `flow_test.go` so that a change in either is noticed.
+Two results about the plain network, the first of which a player found in a game before any rig here measured it. Both are tests in `flow_test.go`.
 
-- **An `n > m` shape spreads under partial load.** Five inputs at half a belt into three outputs deliver 0.75, 0.75 and 1.0 rather than 0.8333 each. Its spare ports dead-end, a splitter whose one output is blocked gives the whole of its input to the other, and that re-routing is not symmetric. Saturated the same shape is exact, which is what M2's `a5to3` rig measures in the game (1304 items to each of three, 0.00% spread).
-- **A blocked output is not rebalanced under partial load.** Block one port of a 4x4 and feed it a quarter of a belt on each input: the port that shares its last splitter with the blocked one takes double (0.25, 0.25, 0, 0.5). Saturated it is exact, which is M2's `block` rig.
+- **An `n > m` butterfly spreads under partial load, so no `n > m` shape with two or more outputs is built as one where the priority construction fits (`spreads`, since 2026-11-28).** The butterfly over such a shape dead-ends N-M of its spare output ports, a splitter whose one output is dead gives the whole of its input to the other, and that re-routing is not symmetric: five inputs at half a belt into three outputs delivered 0.75, 0.75 and 1.0 rather than 0.8333 each, and a 6->4 fed two belts 1/3, 1/3, 2/3, 2/3. A player reported the 6->4 on the mod portal against 0.3.10. M2's `a6to4s` (one input of six fed) and `a6to4t` (all six through normal-tier belts) measured it in the game on the butterfly, 216 216 436 436 and 435 436 870 870 items over the window, and measure the replacement even, 326 326 326 326 and 652 652 652 654. Saturated the butterfly was exact, which is what M2's `a5to3` rig measured (1304 items to each of three, 0.00% spread), and dead ends are exact there because the real ports are the only way out.
 
-The priority network does not share the second one: its tiers are square butterflies with every spare port looped back, so a blocked port's flow recirculates instead of doubling up on a neighbour. `TestABlockedOutputIsRebalancedByTheTiers`.
+  The replacement is this construction with `q = 0`: BALANCE, CONCENTRATE, a tap per rank, and one square residual tier of M ports. The concentrator puts everything that arrives on the first M ranks, and the ranks past M carry flow only once more than M belts arrive, which is saturation; the tier is square, so every spare port of it loops back and it has no dead end. Its band 1 starts at the slot's left edge (no columns for the empty priority tier; `prioExtent` and `buildPrio` both say so). It fits every `n > m` shape up to P = 32. At P = 64 it does not, so a balancer with 33 to 64 inputs and fewer outputs is still the butterfly and still spreads; `TestMoreInputsThanOutputsSplitEvenly` pins that exception on 40->33. Cost: the 24 `n > m` rows of the golden record with n, m <= 8 moved, and over the 465 `n > m` shapes with two or more outputs to 32 inputs the replacement is 1.28x the butterfly's entities on average and 1.57x at most (4->3, 66 against 42; 6->4 is 1.20x, 144 against 120). `n <= m`, `n -> 1` and P = 64 did not move.
 
-Whether the engine agrees with either is unknown and would want a rig at partial load.
+  **Equal draw is a claim about every input fed, not about every subset.** At saturation with every input offering the same, the replacement draws them equally (`TestSaturatedInputsAreDrawnEqually` holds `q = 0` since the change). With a fed SUBSET larger than M it does not: 5->2 fed on three inputs takes 0.5, 0.5, 1.0, and 6->4 fed on five takes 1, 0.83, 0.83, 0.67, 0.67. The butterfly gave the same numbers on every saturated subset to n = 9, so this is not new, and no player-facing document claims otherwise.
+
+  **The spill guard is more conservative on a balancer built before the change.** A standing pre-change 5->3 is the butterfly (757 by `Reinsertable`), but `prioFitsWhatIsStanding` asks `Reinsertable` of the SHAPE, which now means the q = 0 network (906). A first flag on such a balancer, full, can be refused as too full where it was allowed before. It errs towards a refusal and never towards a spill, and it ends on the balancer's first recompile.
+
+  An existing balancer keeps the butterfly until something recompiles it, the rule `twice` set: adoption on load compares the visible interfaces and not the hidden network, and no state-version rung forces a rebuild.
+- **A blocked output is not rebalanced under partial load.** Block one port of a 4x4 and feed it a quarter of a belt on each input: the port that shares its last splitter with the blocked one takes double (0.25, 0.25, 0, 0.5). Saturated it is exact, which is M2's `block` rig. The `n > m` replacement does not cure this either, because its residual tier is a butterfly too: a 6->4 at a quarter load with output 2 blocked delivers 0.375, 0.375, 0, 0.75 where the plain one delivered 0.25, 0.25, 0, 1.0.
+
+`TestABlockedOutputIsRebalancedByTheTiers` is the shape where a tier does recirculate a blocked port's flow, and the 6->4 above is one where it does not; neither is measured in a game at partial load.
 
 ## What input priority does
 

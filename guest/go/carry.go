@@ -57,11 +57,14 @@ package main
 //     order they came off the old network -- observable, and observably
 //     unbalanced.
 //
-//  4. WHAT DOES NOT FIT. The fallback is the old path: spill_item_stack beside
-//     the cluster. It is reached when the new network is materially smaller than
-//     the old one (outputs removed), and -- since 2026-08-04 -- when the drain
-//     found MORE KINDS than a pool may hold. Those are the only two reasons a
-//     recompile can still put anything on the floor.
+//  4. WHAT DOES NOT FIT. Since 2026-11-28 it waits on DELAY LINES inside the
+//     new network's slot when nobody mined it out (delayRest, below takeCarry):
+//     the new network can be smaller than the old one after an edit that ADDS
+//     a port, which is the last edit that should litter. A player's removal
+//     keeps the miner's pocket. The old path, spill_item_stack beside the
+//     cluster, is what is left for a split's remainder, a leftover past the
+//     slot's free rows, a full inventory, and -- since 2026-08-04 -- a drain
+//     that found MORE KINDS than a pool may hold.
 //
 // AND THE SECOND OF THOSE WAS AN ITEM SINK UNTIL 2026-08-04. A pool holds
 // maxCarryKinds groups and the thirty-third was logged and dropped -- after
@@ -357,6 +360,10 @@ type carryPool struct {
 	// bene is the player_index to offer whatever no network claimed, or 0. Set
 	// only by a player mining the last part of the cluster; see the header.
 	bene uint32
+	// beside says bene mined a belt BESIDE the cluster rather than a part of
+	// it, so a successor keeps this pool's leftover on delay lines before the
+	// miner is offered anything (restPool).
+	beside bool
 	// spilled counts the items this pool was too full of KINDS to take. They are
 	// already on the ground -- tally put them there in the same statement that
 	// declined them -- and this counter exists only so that closePool can say so
@@ -493,10 +500,11 @@ func openPool(root uint32, ni netInfo, owned bool) {
 	// One Region, asked both questions: it is what a successor is compared
 	// against and what a claim is compared against.
 	r := carry.Region{Surf: ni.surf, Force: ni.force, X0: ni.x0, Y0: ni.y0, X1: ni.x1, Y1: ni.y1}
+	bene, beside := carryClaims.BeneficiaryFor(r)
 	carryPools = append(carryPools, carryPool{
 		root: root, where: r,
 		first: len(carryItems), owned: owned, claims: claims,
-		bene: carryClaims.BeneficiaryFor(r),
+		bene: bene, beside: beside,
 	})
 	curPool = len(carryPools) - 1
 	// Paired with the truncation in closePool, so that nothing a previous
@@ -527,8 +535,12 @@ func openPool(root uint32, ni netInfo, owned bool) {
 // first, and only what is left over is offered to the miner. That is why this is
 // a note rather than a decision, and it is why recording one on a shrink is free
 // in the common case.
-func noteMinedByPlayer(k key, force, player uint32) {
-	carryClaims.Add(carry.Tile(k.s, force, k.x, k.y), player)
+//
+// `beside` is which of the two it was (carry.Claim.Beside): a belt mined beside
+// the machine leaves the machine's overflow in the machine, on delay lines,
+// where a mined part's goes to the miner.
+func noteMinedByPlayer(k key, force, player uint32, beside bool) {
+	carryClaims.Add(carry.Tile(k.s, force, k.x, k.y), player, beside)
 }
 
 // remapCarryForce follows a force merge into everything the open carry
@@ -853,10 +865,14 @@ func claimCarry(roots []uint32) {
 // started, and it is what keeps this in step with claimCarry: a cluster that had
 // one was not counted as anybody's successor, so it may draw only from the pool
 // its own teardown opened.
+//
+// It returns how many of them would not fit. They are back in their pools by
+// then; compile() gives a network that left any behind its delay lines
+// (delayRest, below) before the flush settles.
 func takeCarry(root, surf, force uint32, x0, y0, x1, y1 int32, hadNet bool,
-	ops []plan.Op, ents []fkapi.Object) {
+	ops []plan.Op, ents []fkapi.Object) uint32 {
 	if len(carryPools) == 0 {
-		return
+		return 0
 	}
 	// One walk per lane: 0 fills every line, as an ordinary network always
 	// has; 1 and 2 fill only the left or the right lines of a lane-keeping
@@ -927,6 +943,189 @@ func takeCarry(root, surf, force uint32, x0, y0, x1, y1 int32, hadNet bool,
 		}
 		logEnd()
 	}
+	return left
+}
+
+// ---------------------------------------------------------------------------
+// Delay lines: what would not fit stays in the machine
+//
+// DECISION 4 PUT IT ON THE FLOOR, and until 2026-11-28 that was reached by a
+// network materially smaller than the one it replaced, which meant a port
+// taken away. Then a shape with more inputs than outputs stopped being a
+// butterfly (plan.spreads), and the same balancer with one more output is one
+// and is smaller: ADDING an output to a backed-up 8->7 left 69 items over, and
+// to a 3->2, 46, where the butterflies they replaced took everything back. An
+// edit that relieves a backed-up balancer is the last one that should litter.
+//
+// So a recompile's leftover is given room instead. plan.DelayLines appends
+// straight belt on the free rows of the slot, in series in front of the
+// network's inputs, and the leftover goes onto it: inside the machine, in
+// front of the first stage, so the engine feeds it through the whole network
+// and it is balanced like anything else that arrives. No script moves it
+// afterwards and nothing is held in guest memory past this dispatch.
+//
+// ONLY WHEN SOMETHING WOULD NOT FIT, so a network that takes back what it
+// inherits is plan.Build's ops and not one entity more; every rate, slope and
+// entity count measured on those is untouched. The lines go with the network at
+// its next recompile, which starts from Build again and lays new ones only if
+// it too is left holding something.
+//
+// NOT FOR WHAT A PLAYER MINED OUT OF THE MACHINE ITSELF. A pool whose
+// beneficiary mined a PART keeps the rule "The miner's pocket" gives it: the
+// successor takes what it has room for and the rest goes to the player who is
+// taking the machine apart, which is vanilla's rule for a mined machine. And
+// not for a pool with more than one claimant, which is a split: its shares are
+// divided before anything is built and the remainder settles as it always did.
+//
+// A BELT MINED BESIDE THE MACHINE IS NOT THAT (carryPool.beside). The machine
+// is still standing and the player picked up a belt, so the machine keeps its
+// contents and the miner is offered only what the free rows cannot hold, or
+// everything when no network is left to hold it. Until 2026-11-29 the overflow
+// went to the miner there too, because the only other place was the floor; and
+// since plan.spreads, mining an INPUT off a backed-up 8->7 leaves a 7->7 that
+// is hundreds of positions smaller, an edit that used to lose a few tiles.
+//
+// So what still reaches the floor from a recompile is a split's remainder, a
+// player's overflow past a full inventory, a pool with too many kinds (tally),
+// and a leftover larger than the free rows hold, which no edit that adds a
+// port, turns one around or moves a flag can produce
+// (plan.TestDelayLinesHoldEveryGrowingEdit).
+// ---------------------------------------------------------------------------
+
+// restPool reports whether `pool` is one whose leftover `root` may put on delay
+// lines: its own teardown's, or a predecessor's it alone claims, and in either
+// case one no player mined a part out of.
+func restPool(pool *carryPool, root, surf, force uint32, x0, y0, x1, y1 int32, hadNet bool) bool {
+	if pool.claims != 1 || (pool.bene != 0 && !pool.beside) {
+		return false
+	}
+	if pool.owned {
+		return pool.root == root
+	}
+	return !hadNet && pool.matches(surf, force, x0, y0, x1, y1)
+}
+
+// restPositions is how many belt positions the leftover `root` may claim would
+// occupy, by lane: [0] on either lane, [1] and [2] on the left and the right of
+// a lane-keeping network. A stack is one position whatever it holds.
+func restPositions(root, surf, force uint32, x0, y0, x1, y1 int32, hadNet bool) (pos [3]uint32) {
+	for p := range carryPools {
+		pool := &carryPools[p]
+		if !restPool(pool, root, surf, force, x0, y0, x1, y1, hadNet) {
+			continue
+		}
+		for i := pool.first; i < pool.first+pool.n; i++ {
+			it := &carryItems[i]
+			st := uint32(it.stack)
+			if st == 0 {
+				st = 1
+			}
+			pos[it.lane] += (it.count + st - 1) / st
+		}
+	}
+	return pos
+}
+
+// takeRest puts the whole of that leftover into the lines `ops` and `ents`
+// describe, which are the delay lines just laid, and returns how many items
+// went in. What still does not fit goes back to its pool.
+func takeRest(root, surf, force uint32, x0, y0, x1, y1 int32, hadNet bool,
+	ops []plan.Op, ents []fkapi.Object) uint32 {
+	var walks [3]lineWalk
+	for l := range walks {
+		walks[l].ops, walks[l].ents, walks[l].lane = ops, ents, uint8(l)
+	}
+	took := uint32(0)
+	for p := range carryPools {
+		pool := &carryPools[p]
+		if !restPool(pool, root, surf, force, x0, y0, x1, y1, hadNet) {
+			continue
+		}
+		for lane := uint8(0); lane < 3; lane++ {
+			carryTake = carryTake[:0]
+			for i := pool.first; i < pool.first+pool.n; i++ {
+				it := &carryItems[i]
+				if it.count == 0 || it.lane != lane {
+					continue
+				}
+				carryTake = append(carryTake, carryItem{it.name, it.quality, it.count, it.stack, it.lane})
+				it.count = 0
+			}
+			if len(carryTake) == 0 {
+				continue
+			}
+			for i := range carryTake {
+				took += carryTake[i].count
+			}
+			took -= insertRemainder(&walks[lane], carryTake)
+			for i := range carryTake {
+				if carryTake[i].count > 0 {
+					returnToPool(pool, &carryTake[i])
+				}
+			}
+		}
+	}
+	return took
+}
+
+// delayRest gives the network compile() has just built and filled the delay
+// lines that hold what it could not take back, and returns the op list with
+// them on it. `ops` is the network's whole list and entBuf is parallel to it.
+//
+// The count is asked of the pools and not of takeCarry's own tally, because a
+// pool a player mined a part out of, or one with a second claimant, is not
+// this function's to empty. The lines are sized in BELTS by plan.DelayBelts,
+// which counts the linked ends every line has, so a lane-keeping network's
+// leftover is sized by its fuller lane, a leftover of one item is a line of
+// one belt, and a line that fills to the brim comes back the same length at
+// the next recompile instead of two belts longer. It loops because a position
+// can refuse an insert; a pass that places nothing ends it.
+func delayRest(root, surf, force uint32, x0, y0, x1, y1 int32, hadNet bool,
+	ops []plan.Op, pt plan.Ports, ox, oy int32, hid fkapi.LuaSurface) []plan.Op {
+	have, kept := 0, uint32(0)
+	for {
+		pos := restPositions(root, surf, force, x0, y0, x1, y1, hadNet)
+		side := pos[1]
+		if pos[2] > side {
+			side = pos[2]
+		}
+		want := plan.DelayBelts(int(pos[0]), 2) + plan.DelayBelts(int(side), 1)
+		if want == 0 {
+			break
+		}
+		from := len(ops)
+		var got int
+		ops, got = plan.DelayLines(ops, pt, have, want, ox, oy)
+		if got == 0 {
+			break
+		}
+		if !executeMore(ops, from, hid, force) {
+			ops = plan.UndoDelayLines(ops, from)
+			relink(ops)
+			break
+		}
+		have += got
+		took := takeRest(root, surf, force, x0, y0, x1, y1, hadNet, ops[from:], entBuf[from:])
+		kept += took
+		if took == 0 {
+			break
+		}
+	}
+	if have > 0 && verboseLog {
+		logStart("cluster ")
+		logU(root)
+		logS(" kept ")
+		logU(kept)
+		logS(" more items on ")
+		logU(uint32(have))
+		if have == 1 {
+			logS(" delay line")
+		} else {
+			logS(" delay lines")
+		}
+		logEnd()
+	}
+	return ops
 }
 
 // returnToPool puts an unplaced remainder back. The kind is always already in

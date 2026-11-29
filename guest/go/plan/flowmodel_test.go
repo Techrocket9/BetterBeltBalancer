@@ -48,9 +48,31 @@ import "math"
 // flowIters caps the relaxation. The sweeps are over a graph whose longest path
 // is a few dozen hops and whose only feedback is the loopback, so a converging
 // network settles in the low hundreds; the cap is an order above that so that
-// reaching it means the iteration does not converge at all, which the caller is
-// told about rather than hidden from.
+// reaching it means the full-step iteration does not converge, and Simulate
+// then retries damped (dampIters, dampStep).
 const flowIters = 4000
+
+// dampStep and dampIters are the retry. THE FULL-STEP ITERATION CAN CYCLE ON A
+// NETWORK WITH A CONCENTRATOR IN IT AND AN OUTPUT BLOCKED: the priority
+// splitters hand back-pressure to one side and then the other on alternate
+// passes, and the totals swing between two values for ever while conserving
+// nothing. Taken from the adversarial review of the doubled network: 7241
+// priority cases at P = 16 cycled past 200,000 passes, and every one settled at
+// exactly min(inputs, outputs) when each update moved a fraction of the way.
+// A damped update has the same fixed points as a full one, so a load that
+// settles damped settles where the network is, not where the damping put it;
+// the same review found the two agreeing to 1e-6 on 2,424 loads wherever both
+// settled, and found the same answer from two other cold starts.
+//
+// IT DOES NOT RESCUE A SLOW LOAD, and nothing here claims it does. A load whose
+// total is just over M belts (6->4 at 4.0003 belts, 3->2 at exactly 2) relaxes
+// slowly at any step, and damping slows it further: those fail with ok false
+// rather than with a wrong answer. No test sits in that band; the evenness
+// tests stop at 0.9 of M.
+const (
+	dampStep  = 0.3
+	dampIters = 200000
+)
 
 // flowEps is the settling tolerance and also the tolerance the callers compare
 // against. Below it the sweeps are moving less than an item per ten thousand
@@ -218,6 +240,17 @@ func shareIn(c, f0, f1 float64, prio int8) (float64, float64) {
 // exactly when the network is backed up, and their totals are equal in the
 // steady state, which is what conserved means here.
 func Simulate(ops []Op, in, out []float64) (delivered, taken []float64, ok bool) {
+	delivered, taken, ok = simulate(ops, in, out, 1, flowIters)
+	if ok {
+		return delivered, taken, true
+	}
+	return simulate(ops, in, out, dampStep, dampIters)
+}
+
+// simulate is one relaxation of the network from a cold start: every link
+// moves `step` of the way to its new value on each pass, for at most `iters`
+// passes.
+func simulate(ops []Op, in, out []float64, step float64, iters int) (delivered, taken []float64, ok bool) {
 	g := buildFlow(ops)
 	if len(in) != len(g.src) || len(out) != len(g.sink) {
 		return nil, nil, false
@@ -242,7 +275,7 @@ func Simulate(ops []Op, in, out []float64) (delivered, taken []float64, ok bool)
 	}
 
 	settled := false
-	for it := 0; it < flowIters && !settled; it++ {
+	for it := 0; it < iters && !settled; it++ {
 		var worst float64
 		// Backwards: what each node will accept on each of its inputs.
 		for i := len(g.nodes) - 1; i >= 0; i-- {
@@ -262,7 +295,7 @@ func Simulate(ops []Op, in, out []float64) (delivered, taken []float64, ok bool)
 			if nd.nin < 2 {
 				c = math.Min(1, c)
 				if l := nd.in[0]; l >= 0 {
-					worst = track(worst, &g.links[l].acc, c)
+					worst = track(step, worst, &g.links[l].acc, c)
 				}
 				continue
 			}
@@ -276,15 +309,15 @@ func Simulate(ops []Op, in, out []float64) (delivered, taken []float64, ok bool)
 			}
 			a0, a1 := shareIn(c, f0, f1, nd.inP)
 			if nd.in[0] >= 0 {
-				worst = track(worst, &g.links[nd.in[0]].acc, a0)
+				worst = track(step, worst, &g.links[nd.in[0]].acc, a0)
 			}
 			if nd.in[1] >= 0 {
-				worst = track(worst, &g.links[nd.in[1]].acc, a1)
+				worst = track(step, worst, &g.links[nd.in[1]].acc, a1)
 			}
 		}
 		// Forwards: what each node sends.
 		for i, l := range g.src {
-			worst = track(worst, &g.links[l].flow, math.Min(in[i], g.links[l].acc))
+			worst = track(step, worst, &g.links[l].flow, math.Min(in[i], g.links[l].acc))
 		}
 		for i := range g.nodes {
 			nd := &g.nodes[i]
@@ -299,14 +332,14 @@ func Simulate(ops []Op, in, out []float64) (delivered, taken []float64, ok bool)
 			}
 			if nd.nout < 2 {
 				if l := nd.out[0]; l >= 0 {
-					worst = track(worst, &g.links[l].flow, math.Min(a, g.links[l].acc))
+					worst = track(step, worst, &g.links[l].flow, math.Min(a, g.links[l].acc))
 				}
 				continue
 			}
 			c0, c1 := g.links[nd.out[0]].acc, g.links[nd.out[1]].acc
 			o0, o1 := splitOut(a, c0, c1, nd.outP)
-			worst = track(worst, &g.links[nd.out[0]].flow, o0)
-			worst = track(worst, &g.links[nd.out[1]].flow, o1)
+			worst = track(step, worst, &g.links[nd.out[0]].flow, o0)
+			worst = track(step, worst, &g.links[nd.out[1]].flow, o1)
 		}
 		settled = worst < flowEps
 	}
@@ -324,11 +357,16 @@ func Simulate(ops []Op, in, out []float64) (delivered, taken []float64, ok bool)
 	return delivered, taken, true
 }
 
-// track writes v into *p and returns the larger of worst and the distance it
-// moved, which is the whole of the convergence test.
-func track(worst float64, p *float64, v float64) float64 {
+// track moves *p `step` of the way to v and returns the larger of worst and
+// the full distance to v, which is the whole of the convergence test: the
+// residual is measured undamped, so settling means v and *p agree.
+func track(step, worst float64, p *float64, v float64) float64 {
 	d := math.Abs(v - *p)
-	*p = v
+	if step == 1 {
+		*p = v
+	} else {
+		*p += step * (v - *p)
+	}
 	if d > worst {
 		return d
 	}

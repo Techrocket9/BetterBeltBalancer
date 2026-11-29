@@ -362,7 +362,9 @@ func minInt(a, b int) int {
 // Half of these are n > m, where Loop is the OTHER branch of Shape's min()
 // (P-N, the spare inputs running out before the spare outputs do). That side is
 // off-limits to the flow model -- PropagateLoop's header says why -- but this
-// test is about which row is wired to which, which does not care.
+// test is about which row is wired to which, which does not care. Most of them
+// are built by the priority construction since spreads, and the tests over the
+// plain network's rows skip those; 3->1 and 63->33 are still plain.
 var loopShapes = [][2]int{
 	{1, 3}, {2, 3}, {3, 3}, {3, 5}, {1, 5}, {5, 5}, {2, 6},
 	{5, 7}, {1, 9}, {9, 15}, {33, 63},
@@ -424,6 +426,11 @@ func TestLoopbackPairsConnectTheRightRows(t *testing.T) {
 		}
 		if pt.Loop == 0 {
 			t.Fatalf("%d->%d has Loop=0 and belongs in another test", n, m)
+		}
+		if spreads(pt) {
+			// Not the plain network: its loopbacks run from the tap column to
+			// the head, and TestEveryInputEndIsPaired holds their count.
+			continue
 		}
 		recv, send := hiddenPorts(t, ops, pt, ox, oy)
 
@@ -525,9 +532,18 @@ func TestEveryUsedInputRowHasALaneSplitter(t *testing.T) {
 			}
 			rows[row] = true
 		}
-		if len(rows) != pt.N+pt.Loop {
+		// The priority construction (spreads) also gives every line of its
+		// residual tier the stage, on the rows under the head's P.
+		want := pt.N + pt.Loop
+		if spreads(pt) {
+			want += NextPow2(pt.M)
+		}
+		if len(rows) != want {
 			t.Fatalf("%d->%d (P=%d Loop=%d): %d lane splitters, one per used "+
-				"input row is %d", n, m, pt.P, pt.Loop, len(rows), pt.N+pt.Loop)
+				"input row is %d", n, m, pt.P, pt.Loop, len(rows), want)
+		}
+		if spreads(pt) {
+			continue
 		}
 		recv, _ := hiddenPorts(t, ops, pt, ox, oy)
 		for row := range recv {
@@ -574,10 +590,18 @@ func TestShapeTable(t *testing.T) {
 	}
 }
 
-// TestPlanFitsItsSlot: plainWidth() is how far a plan reaches into its slot,
-// so a plan that reached further would overwrite its neighbour's network.
+// TestPlanFitsItsSlot: extentOf is how far a plan reaches into its slot, so a
+// plan that reached further would overwrite its neighbour's network.
 func TestPlanFitsItsSlot(t *testing.T) {
-	shapes := [][2]int{{32, 32}, {17, 32}, {32, 1}, {64, 64}, {33, 64}, {1, 64}}
+	shapes := [][2]int{{32, 32}, {17, 32}, {32, 1}, {64, 64}, {33, 64}, {1, 64},
+		{64, 33}, {63, 2}}
+	// Every shape spreads builds at P = 32, which is the band the priority
+	// construction's second band of rows makes tallest.
+	for n := 17; n <= 32; n++ {
+		for m := 2; m < n; m++ {
+			shapes = append(shapes, [2]int{n, m})
+		}
+	}
 	for n := 1; n <= 16; n++ {
 		for m := 1; m <= 16; m++ {
 			shapes = append(shapes, [2]int{n, m})
@@ -589,9 +613,10 @@ func TestPlanFitsItsSlot(t *testing.T) {
 		if !ok {
 			t.Fatalf("%d->%d refused", n, m)
 		}
-		w := plainWidth(pt.P)
-		if w > SlotWidth {
-			t.Fatalf("%d->%d is %d columns and a slot is %d", n, m, w, SlotWidth)
+		w, h := extentOf(pt)
+		if w > SlotWidth || h > SlotHeight {
+			t.Fatalf("%d->%d is %dx%d and a slot is %dx%d", n, m, w, h,
+				SlotWidth, SlotHeight)
 		}
 		for _, o := range ops {
 			if o.Visible {
@@ -602,20 +627,34 @@ func TestPlanFitsItsSlot(t *testing.T) {
 			if x < 0 || x >= w {
 				t.Fatalf("%d->%d: x=%d outside width %d", n, m, x, w)
 			}
-			if y < 0 || y >= pt.P {
-				t.Fatalf("%d->%d: y=%d outside %d rows", n, m, y, pt.P)
+			if y < 0 || y >= h {
+				t.Fatalf("%d->%d: y=%d outside %d rows", n, m, y, h)
 			}
 		}
 	}
+}
+
+// extentOf is the box a shape's network occupies, whichever construction
+// Build lays for it.
+func extentOf(pt Ports) (w, h int) {
+	if pt.QOut > 0 || spreads(pt) {
+		return prioExtent(pt)
+	}
+	return plainWidth(pt.P), pt.P
 }
 
 // TestBuildIsDeterministic. Two clients must produce byte-identical plans or
 // the game desyncs; the plan has no map iteration in it and this is what says
 // so out loud.
 func TestBuildIsDeterministic(t *testing.T) {
-	for i := 0; i < 50; i++ {
-		a, _, _ := Build(nil, edges(3, 5), 10, 20)
-		b, _, _ := Build(nil, edges(3, 5), 10, 20)
+	for i := 0; i < 100; i++ {
+		// 3->5 is the plain network and 6->4 the one spreads builds.
+		n, m := 3, 5
+		if i%2 == 1 {
+			n, m = 6, 4
+		}
+		a, _, _ := Build(nil, edges(n, m), 10, 20)
+		b, _, _ := Build(nil, edges(n, m), 10, 20)
 		if len(a) != len(b) {
 			t.Fatal("length differs between runs")
 		}
@@ -671,13 +710,15 @@ func TestEntityCount(t *testing.T) {
 // recompile happens every time a player lays a belt next to a balancer. One
 // allocation per compile is one allocation per compile forever.
 func TestBuildDoesNotAllocateOnAReusedBuffer(t *testing.T) {
-	es := edges(8, 8)
-	buf, _, _ := Build(nil, es, 0, 0)
-	n := testing.AllocsPerRun(100, func() {
-		buf, _, _ = Build(buf, es, 0, 0)
-	})
-	if n != 0 {
-		t.Fatalf("Build allocates %g times per call on a warm buffer", n)
+	// 8->8 is the plain network and 8->5 the one spreads builds.
+	for _, es := range [][]Edge{edges(8, 8), edges(8, 5)} {
+		buf, _, _ := Build(nil, es, 0, 0)
+		n := testing.AllocsPerRun(100, func() {
+			buf, _, _ = Build(buf, es, 0, 0)
+		})
+		if n != 0 {
+			t.Fatalf("Build allocates %g times per call on a warm buffer", n)
+		}
 	}
 }
 

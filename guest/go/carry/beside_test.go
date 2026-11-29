@@ -48,8 +48,8 @@ func beside() (net Region, part, belt Region) {
 func TestAMineBesideANetworkIsTheNetworksClaim(t *testing.T) {
 	net, part, _ := beside()
 	var c Claims
-	c.Add(part, 7)
-	if got := c.BeneficiaryFor(net); got != 7 {
+	c.Add(part, 7, true)
+	if got, _ := c.BeneficiaryFor(net); got != 7 {
 		t.Fatalf("the network credited player %d, not 7: mining the belt off "+
 			"the side of a machine shrinks the machine, and the overflow is "+
 			"the miner's", got)
@@ -65,8 +65,8 @@ func TestAMineBesideANetworkIsTheNetworksClaim(t *testing.T) {
 func TestTheMinedBeltsOwnTileIsNobodysClaim(t *testing.T) {
 	net, _, belt := beside()
 	var c Claims
-	c.Add(belt, 7)
-	if got := c.BeneficiaryFor(net); got != 0 {
+	c.Add(belt, 7, true)
+	if got, _ := c.BeneficiaryFor(net); got != 0 {
 		t.Fatalf("a claim written down where the BELT stood was answered by "+
 			"player %d: the box is the cluster's parts and the belt is beside "+
 			"them, so this can only pass by accident", got)
@@ -81,10 +81,10 @@ func TestTheMinedBeltsOwnTileIsNobodysClaim(t *testing.T) {
 func TestTheClaimSurvivesTheClusterBeingReRooted(t *testing.T) {
 	net, part, _ := beside()
 	var c Claims
-	c.Add(part, 7)
+	c.Add(part, 7, true)
 	// Whatever the flush re-resolves the root to, the pool is opened against the
 	// bounding box the network was BUILT with -- which still contains the tile.
-	if got := c.BeneficiaryFor(net); got != 7 {
+	if got, _ := c.BeneficiaryFor(net); got != 7 {
 		t.Fatalf("the claim stopped answering: player %d", got)
 	}
 }
@@ -96,12 +96,12 @@ func TestOneBeltBetweenTwoClustersClaimsBoth(t *testing.T) {
 	left := Region{Surf: 1, Force: 1, X0: 0, Y0: 0, X1: 1, Y1: 1}
 	right := Region{Surf: 1, Force: 1, X0: 3, Y0: 0, X1: 4, Y1: 1}
 	var c Claims
-	c.Add(Tile(1, 1, 1, 0), 7) // the part on the left of the mined belt
-	c.Add(Tile(1, 1, 3, 0), 7) // ... and the one on its right
-	if got := c.BeneficiaryFor(left); got != 7 {
+	c.Add(Tile(1, 1, 1, 0), 7, true) // the part on the left of the mined belt
+	c.Add(Tile(1, 1, 3, 0), 7, true) // ... and the one on its right
+	if got, _ := c.BeneficiaryFor(left); got != 7 {
 		t.Fatalf("the left network credited player %d", got)
 	}
-	if got := c.BeneficiaryFor(right); got != 7 {
+	if got, _ := c.BeneficiaryFor(right); got != 7 {
 		t.Fatalf("the right network credited player %d", got)
 	}
 }
@@ -115,9 +115,9 @@ func TestABeltMinedBetweenTwoForcesCreditsOnlyOne(t *testing.T) {
 	theirs := Region{Surf: 1, Force: 2, X0: 0, Y0: 2, X1: 1, Y1: 3}
 	var c Claims
 	// The gate found a part of each; only ours is of the force that will answer.
-	c.Add(Tile(1, 1, 1, 1), 7)
-	c.Add(Tile(1, 2, 1, 2), 7)
-	if got := c.BeneficiaryFor(ours); got != 7 {
+	c.Add(Tile(1, 1, 1, 1), 7, true)
+	c.Add(Tile(1, 2, 1, 2), 7, true)
+	if got, _ := c.BeneficiaryFor(ours); got != 7 {
 		t.Fatalf("our own network credited player %d", got)
 	}
 	// The other force's network was shrunk by the same keypress and is credited
@@ -149,7 +149,7 @@ func TestADeconSweepDoesNotGrowTheClaimStore(t *testing.T) {
 	for belt := 0; belt < 50; belt++ {
 		// Every belt in the line sees the same four parts through the gate.
 		for part := int32(0); part < 4; part++ {
-			c.Add(Tile(1, 1, 0, part), 7)
+			c.Add(Tile(1, 1, 0, part), 7, true)
 		}
 	}
 	if len(c) != 4 {
@@ -164,8 +164,8 @@ func TestADeconSweepDoesNotGrowTheClaimStore(t *testing.T) {
 // the moment the first of them leaves the game between the mine and the flush.
 func TestTwoPlayersOnOneTileAreTwoClaims(t *testing.T) {
 	var c Claims
-	c.Add(Tile(1, 1, 0, 5), 7)
-	c.Add(Tile(1, 1, 0, 5), 9)
+	c.Add(Tile(1, 1, 0, 5), 7, true)
+	c.Add(Tile(1, 1, 0, 5), 9, true)
 	if len(c) != 2 {
 		t.Fatalf("two players' claims on one tile collapsed to %d", len(c))
 	}
@@ -177,13 +177,13 @@ func TestTwoPlayersOnOneTileAreTwoClaims(t *testing.T) {
 func TestTheDedupeKeepsEventOrder(t *testing.T) {
 	net := Region{Surf: 1, Force: 1, X0: 0, Y0: 0, X1: 3, Y1: 3}
 	var c Claims
-	c.Add(Tile(1, 1, 1, 1), 7)
-	c.Add(Tile(1, 1, 2, 2), 9)
-	c.Add(Tile(1, 1, 1, 1), 7) // the second belt of player 7's sweep
+	c.Add(Tile(1, 1, 1, 1), 7, true)
+	c.Add(Tile(1, 1, 2, 2), 9, true)
+	c.Add(Tile(1, 1, 1, 1), 7, true) // the second belt of player 7's sweep
 	if len(c) != 2 {
 		t.Fatalf("the duplicate was recorded: %d claims", len(c))
 	}
-	if got := c.BeneficiaryFor(net); got != 7 {
+	if got, _ := c.BeneficiaryFor(net); got != 7 {
 		t.Fatalf("beneficiary is player %d, not the first claim in event order",
 			got)
 	}
@@ -201,9 +201,56 @@ func TestABeltMinedByNobodyRecordsNothing(t *testing.T) {
 	_, part, _ := beside()
 	var c Claims
 	for i := 0; i < 100; i++ {
-		c.Add(part, 0)
+		c.Add(part, 0, true)
 	}
 	if len(c) != 0 {
 		t.Fatalf("%d claims recorded for player 0", len(c))
+	}
+}
+
+// TestAClaimSaysWhetherItWasBeside. Since 2026-11-29 the two kinds of mine are
+// answered differently: a part's overflow is offered to its miner, and a belt
+// mined beside a network leaves the overflow in the network when it has room
+// (package main's restPool). So the claim has to say which it was, the answer
+// has to come from the SAME claim the player came from, and the first claim in
+// event order decides: a player who mined a part and then a belt in one tick is
+// the miner of a part.
+func TestAClaimSaysWhetherItWasBeside(t *testing.T) {
+	net := Region{Surf: 1, Force: 1, X0: 0, Y0: 0, X1: 3, Y1: 3}
+
+	var c Claims
+	c.Add(Tile(1, 1, 1, 1), 7, true)
+	if p, beside := c.BeneficiaryFor(net); p != 7 || !beside {
+		t.Fatalf("a belt mined beside the network answers (%d, %v)", p, beside)
+	}
+
+	c.Reset()
+	c.Add(Tile(1, 1, 1, 1), 7, false)
+	if p, beside := c.BeneficiaryFor(net); p != 7 || beside {
+		t.Fatalf("a mined part answers (%d, %v)", p, beside)
+	}
+
+	// Part first, then a belt beside the same tile: two claims, and the part's
+	// is the one that answers.
+	c.Add(Tile(1, 1, 1, 1), 7, true)
+	if len(c) != 2 {
+		t.Fatalf("a part and a belt on one tile are %d claims, want 2", len(c))
+	}
+	if p, beside := c.BeneficiaryFor(net); p != 7 || beside {
+		t.Fatalf("part then belt answers (%d, %v); the first claim decides", p, beside)
+	}
+
+	// And the other order.
+	c.Reset()
+	c.Add(Tile(1, 1, 1, 1), 7, true)
+	c.Add(Tile(1, 1, 1, 1), 7, false)
+	if p, beside := c.BeneficiaryFor(net); p != 7 || !beside {
+		t.Fatalf("belt then part answers (%d, %v); the first claim decides", p, beside)
+	}
+
+	// Nobody: no player and not beside.
+	c.Reset()
+	if p, beside := c.BeneficiaryFor(net); p != 0 || beside {
+		t.Fatalf("no claim answers (%d, %v)", p, beside)
 	}
 }

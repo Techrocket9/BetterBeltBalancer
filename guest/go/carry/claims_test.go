@@ -24,7 +24,7 @@ import "testing"
 func merged() (Region, Claims) {
 	pool := Region{Surf: 1, Force: 2, X0: 10, Y0: 10, X1: 13, Y1: 13}
 	var claims Claims
-	claims.Add(Tile(1, 2, 12, 12), 7)
+	claims.Add(Tile(1, 2, 12, 12), 7, false)
 	pool.FollowMerge(2, 1)
 	claims.FollowMerge(2, 1)
 	return pool, claims
@@ -38,7 +38,7 @@ func merged() (Region, Claims) {
 //	    destroyed force is a claim nobody's pool can answer
 func TestAMergeCarriesTheClaimWithThePool(t *testing.T) {
 	pool, claims := merged()
-	if got := claims.BeneficiaryFor(pool); got != 7 {
+	if got, _ := claims.BeneficiaryFor(pool); got != 7 {
 		t.Fatalf("the surviving network credited player %d, not 7: a claim left "+
 			"naming the destroyed force is a claim nobody's pool can answer", got)
 	}
@@ -63,7 +63,7 @@ func TestNothingKeepsNamingTheDestroyedForce(t *testing.T) {
 func TestAMergeLeavesAThirdForceAlone(t *testing.T) {
 	pool := Region{Surf: 1, Force: 2, X0: 10, Y0: 10, X1: 13, Y1: 13}
 	var claims Claims
-	claims.Add(Tile(1, 3, 12, 12), 9) // force 3 mined its own part, same tile
+	claims.Add(Tile(1, 3, 12, 12), 9, false) // force 3 mined its own part, same tile
 	pool.FollowMerge(2, 1)
 	claims.FollowMerge(2, 1)
 
@@ -71,7 +71,7 @@ func TestAMergeLeavesAThirdForceAlone(t *testing.T) {
 		t.Fatalf("a merge of 2 into 1 moved force 3's claim to force %d",
 			claims[0].Where.Force)
 	}
-	if got := claims.BeneficiaryFor(pool); got != 0 {
+	if got, _ := claims.BeneficiaryFor(pool); got != 0 {
 		t.Fatalf("the merged network credited player %d, who mined another "+
 			"force's part", got)
 	}
@@ -82,7 +82,7 @@ func TestAMergeLeavesAThirdForceAlone(t *testing.T) {
 // the depth counter can put two reconcile paths' remaps in one transaction.
 func TestFollowingAMergeIsIdempotent(t *testing.T) {
 	var claims Claims
-	claims.Add(Tile(1, 1, 5, 5), 4)
+	claims.Add(Tile(1, 1, 5, 5), 4, false)
 	claims.FollowMerge(2, 1)
 	claims.FollowMerge(2, 1)
 	if claims[0].Where.Force != 1 || claims[0].Player != 4 {
@@ -96,14 +96,14 @@ func TestFollowingAMergeIsIdempotent(t *testing.T) {
 func TestTheFirstClaimInEventOrderWins(t *testing.T) {
 	net := Region{Surf: 1, Force: 1, X0: 0, Y0: 0, X1: 3, Y1: 3}
 	var claims Claims
-	claims.Add(Tile(1, 9, 1, 1), 5) // another force's part, same ground
-	claims.Add(Tile(1, 1, 2, 2), 6)
-	claims.Add(Tile(1, 1, 3, 3), 7)
-	if got := claims.BeneficiaryFor(net); got != 6 {
+	claims.Add(Tile(1, 9, 1, 1), 5, false) // another force's part, same ground
+	claims.Add(Tile(1, 1, 2, 2), 6, false)
+	claims.Add(Tile(1, 1, 3, 3), 7, false)
+	if got, _ := claims.BeneficiaryFor(net); got != 6 {
 		t.Fatalf("beneficiary is player %d, not the first claim of this force", got)
 	}
 	claims.FollowMerge(9, 1) // and now the first claim IS of this force
-	if got := claims.BeneficiaryFor(net); got != 5 {
+	if got, _ := claims.BeneficiaryFor(net); got != 5 {
 		t.Fatalf("after the merge the beneficiary is player %d, not the first "+
 			"claim in event order", got)
 	}
@@ -115,12 +115,12 @@ func TestTheFirstClaimInEventOrderWins(t *testing.T) {
 // into a player that does not exist.
 func TestNobodyIsNotAPlayer(t *testing.T) {
 	var claims Claims
-	claims.Add(Tile(1, 1, 5, 5), 0)
+	claims.Add(Tile(1, 1, 5, 5), 0, false)
 	if len(claims) != 0 {
 		t.Fatalf("a claim was recorded for player 0")
 	}
 	net := Region{Surf: 1, Force: 1, X0: 0, Y0: 0, X1: 9, Y1: 9}
-	if got := claims.BeneficiaryFor(net); got != 0 {
+	if got, _ := claims.BeneficiaryFor(net); got != 0 {
 		t.Fatalf("an empty claim list found player %d", got)
 	}
 }
@@ -130,7 +130,7 @@ func TestNobodyIsNotAPlayer(t *testing.T) {
 // permanent under -gc=leaking and garbage the pacer walks under the collector.
 func TestResetKeepsTheBuffer(t *testing.T) {
 	var claims Claims
-	claims.Add(Tile(1, 1, 5, 5), 4)
+	claims.Add(Tile(1, 1, 5, 5), 4, false)
 	before := cap(claims)
 	claims.Reset()
 	if len(claims) != 0 {
@@ -145,7 +145,7 @@ func TestResetKeepsTheBuffer(t *testing.T) {
 // and the surface is where it stood on; a merge moves neither.
 func TestAMergeMovesNoGround(t *testing.T) {
 	var claims Claims
-	claims.Add(Tile(4, 2, -7, 11), 3)
+	claims.Add(Tile(4, 2, -7, 11), 3, false)
 	claims.FollowMerge(2, 1)
 	want := Tile(4, 1, -7, 11)
 	if claims[0].Where != want {

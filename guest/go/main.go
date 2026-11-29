@@ -1099,7 +1099,7 @@ func onNeighbour(surf uint32, x, y float64, minedBy, builtBy uint32) {
 			// or picked up anywhere on the map is the guest's
 			// highest-multiplier event and it pays one compare.
 			if minedBy != 0 {
-				noteMinedByPlayer(k, pforce[id], minedBy)
+				noteMinedByPlayer(k, pforce[id], minedBy, true)
 			}
 			found = true
 		}

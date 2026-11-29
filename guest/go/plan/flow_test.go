@@ -99,10 +99,12 @@ func TestFlowConservesWhatItTakes(t *testing.T) {
 	}
 }
 
-// TestSaturatedDeadEndShapesDeliverFullBelts is the half of n > m the game has
-// measured: M2's a5to3 rig is five inputs into three outputs with two spare
-// ports dead-ended, and it delivers 1304 items to each of the three against a
-// bare belt's 1306, at 0.00% spread.
+// TestSaturatedDeadEndShapesDeliverFullBelts is the half of n > m the game
+// measured first: M2's a5to3 rig is five inputs into three outputs, and as a
+// butterfly with two spare ports dead-ended it delivered 1304 items to each of
+// the three against a bare belt's 1306, at 0.00% spread. Since spreads every
+// shape here but 4->1 is the priority construction with an empty priority
+// tier, and the claim is the same.
 func TestSaturatedDeadEndShapesDeliverFullBelts(t *testing.T) {
 	for _, nm := range [][2]int{{5, 3}, {4, 1}, {7, 5}, {8, 3}, {3, 2}} {
 		n, m := nm[0], nm[1]
@@ -120,39 +122,112 @@ func TestSaturatedDeadEndShapesDeliverFullBelts(t *testing.T) {
 	}
 }
 
-// TestDeadEndedSpareOutputsSpreadUnderPartialLoad is a RECORD OF WHAT THE MODEL
-// SAYS about the shipped plain network, and it is not a measurement of
-// Factorio: no rig anywhere drives an n > m shape at partial load.
+// TestMoreInputsThanOutputsSplitEvenly is spreads' claim: a balancer with more
+// inputs than outputs, every output free, delivers the same to each output at
+// every load, whichever inputs are fed and however much.
 //
-// Under saturation such a shape is exact, which the test above and M2's a5to3
-// rig both say. Under partial load the model has the three outputs of a 5->3
-// carrying 0.75, 0.75 and 1.0 of a belt rather than 0.8333 each, because two of
-// its spare ports dead-end: a splitter whose one output is blocked gives the
-// whole of its input to the other, and that re-routing is not symmetric.
+// The plain network did not. It dead-ended N-M of its spare output ports, and a
+// splitter whose one output is dead gives the whole of its input to the other,
+// so a 6->4 fed two belts delivered 1/3, 1/3, 2/3, 2/3, and with one input fed
+// it delivered 1/6, 1/6, 1/3, 1/3 where a balancer gives a quarter each. A
+// player reported the 6->4 against 0.3.10; this test was red on that network at
+// both loads, and the plain one is still pinned below where spreads does not
+// reach (P = 64).
 //
-// It is here because the priority construction is held to exactness at every
-// load and the plain network is not, so the difference should be written down
-// rather than discovered. agents/priority.md, "What the model found about the
-// plain network".
-func TestDeadEndedSpareOutputsSpreadUnderPartialLoad(t *testing.T) {
-	ops, _, _ := Build(nil, edges(5, 3), 0, 0)
-	del, tak, ok := Simulate(ops, evenInputs(5, 0.5), freeOutputs(3))
-	if !ok {
-		t.Fatal("5->3 at half load: no convergence")
-	}
-	var s float64
-	for _, v := range tak {
-		s += v
-	}
-	if math.Abs(s-2.5) > 1e-9 {
-		t.Fatalf("5->3 at half load took %g of the 2.5 on offer", s)
-	}
-	want := []float64{0.75, 0.75, 1}
-	for j, v := range del {
-		if math.Abs(v-want[j]) > 1e-9 {
-			t.Fatalf("5->3 at half load delivers %v; the model has recorded %v, and a "+
-				"balancer would deliver %g to each", del, want, s/3)
+// Exhaustive over every subset of fed inputs at a fixed partial load for every
+// shape to 8 inputs; for every n > m shape to 32 inputs, the even load at two
+// fill levels, one input fed alone, and fractional loads from a fixed sample.
+func TestMoreInputsThanOutputsSplitEvenly(t *testing.T) {
+	even := func(n, m int, ops []Op, in []float64) {
+		t.Helper()
+		del, tak, ok := Simulate(ops, in, freeOutputs(m))
+		if !ok {
+			t.Fatalf("%d->%d in %v: no convergence", n, m, in)
 		}
+		var s, took float64
+		for _, v := range in {
+			s += v
+		}
+		for _, v := range tak {
+			took += v
+		}
+		want := math.Min(s, float64(m)) / float64(m)
+		for _, v := range del {
+			if math.Abs(v-want) > 1e-6 {
+				t.Fatalf("%d->%d in %v delivers %v; every output should carry %g",
+					n, m, in, del, want)
+			}
+		}
+		if math.Abs(took-math.Min(s, float64(m))) > 1e-6 {
+			t.Fatalf("%d->%d in %v took %g of %g on offer", n, m, in, took, s)
+		}
+	}
+	// Every subset of fed inputs at a third of a belt each, to eight inputs.
+	for n := 3; n <= 8; n++ {
+		for m := 2; m < n; m++ {
+			ops, _, _ := Build(nil, edges(n, m), 0, 0)
+			for mask := 1; mask < 1<<uint(n); mask++ {
+				in := make([]float64, n)
+				for i := range in {
+					if mask&(1<<uint(i)) != 0 {
+						in[i] = 1.0 / 3
+					}
+				}
+				even(n, m, ops, in)
+			}
+		}
+	}
+	seed := uint64(0x6b6f)
+	rnd := func() float64 {
+		seed = seed*6364136223846793005 + 1442695040888963407
+		return float64(seed>>11) / float64(1<<53)
+	}
+	for n := 3; n <= 32; n++ {
+		for m := 2; m < n; m++ {
+			ops, pt, _ := Build(nil, edges(n, m), 0, 0)
+			if !spreads(pt) {
+				t.Fatalf("%d->%d is built plain", n, m)
+			}
+			full := float64(m) / float64(n)
+			even(n, m, ops, evenInputs(n, full/2))
+			even(n, m, ops, evenInputs(n, full*0.9))
+			one := make([]float64, n)
+			one[n-1] = 1
+			even(n, m, ops, one)
+			for trial := 0; trial < 3; trial++ {
+				in := make([]float64, n)
+				var s float64
+				for i := range in {
+					in[i] = rnd()
+					s += in[i]
+				}
+				if s > 0.9*float64(m) {
+					for i := range in {
+						in[i] *= 0.9 * float64(m) / s
+					}
+				}
+				even(n, m, ops, in)
+			}
+		}
+	}
+	// Where spreads does not reach, the plain network is what is built and
+	// the uneven split is what it does: a 40->33 at partial load is not even.
+	ops, pt, _ := Build(nil, edges(40, 33), 0, 0)
+	if spreads(pt) {
+		t.Fatal("40->33 spreads; it is P = 64 and the construction does not fit")
+	}
+	del, _, ok := Simulate(ops, evenInputs(40, 0.5), freeOutputs(33))
+	if !ok {
+		t.Fatal("40->33 at half load: no convergence")
+	}
+	lo, hi := math.Inf(1), 0.0
+	for _, v := range del {
+		lo, hi = math.Min(lo, v), math.Max(hi, v)
+	}
+	if hi-lo < 1e-3 {
+		t.Fatalf("40->33 at half load delivers %v evenly; the plain network at "+
+			"P = 64 was recorded uneven, and if that changed the README's "+
+			"exception should go", del)
 	}
 }
 
