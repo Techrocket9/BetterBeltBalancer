@@ -38,6 +38,7 @@ PART_NAME=""      # empty -> derived from the mod (see below)
 VERBOSE_TIMINGS="${BENCH_VERBOSE_TIMINGS:-}"
 KEEP_SAVE=0
 NOTE=""
+BLOCKED=0         # uniform scenarios: output rows with no sink, so they stay blocked
 
 usage() {
   sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -60,9 +61,13 @@ Options:
   --meter N        ticks between throughput samples, 0=off (default: 600)
   --item NAME      item to push through                  (default: iron-ore)
   --part-name NAME the balancer mod's part prototype     (default: per --mod)
+  --blocked N      uniform scenarios: the first N output rows of every rig
+                   have no sink and stay blocked; N < K  (default: 0)
   --note TEXT      free-text note recorded in the TSV
   --keep-save      do not delete the generated save
 Env: FACTORIO_BIN, FKLUA, BB_MODS_SRC, BENCH_TMP, BENCH_VERBOSE_TIMINGS, BENCH_NO_BUILD
+     BENCH_QUIET_PATTERN, BENCH_QUIET_SETTLE, BENCH_QUIET_MAXWAIT (see "Timing
+     only while the machine is quiet" in bench/README.md)
 EOF
 }
 
@@ -79,6 +84,7 @@ while [ $# -gt 0 ]; do
     --item) ITEM="$2"; shift 2 ;;
     --part-name) PART_NAME="$2"; shift 2 ;;
     --note) NOTE="$2"; shift 2 ;;
+    --blocked) BLOCKED="$2"; shift 2 ;;
     --hitch) HITCH=1; shift ;;
     --keep-save) KEEP_SAVE=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -187,7 +193,20 @@ if [ "$HITCH" -eq 1 ] && [ "$IS_MEGA" -eq 0 ] && [ "$SCENARIO" != saturated ] &&
   echo "--hitch needs a mega scenario, or saturated/idle for the drag" >&2; exit 2
 fi
 
-CELL="${MOD_LABEL}-${SCENARIO}-n${N}-k${K}-${TIER}"
+# A blocked output is a uniform rig's row, and one row at least has to drain or
+# nothing is metered. The setup mod refuses the same thing; this says it before
+# a save is created.
+case "$BLOCKED" in ''|*[!0-9]*) echo "--blocked takes a count" >&2; exit 2 ;; esac
+if [ "$BLOCKED" -gt 0 ]; then
+  [ "$IS_MEGA" -eq 0 ] || { echo "--blocked needs a uniform scenario" >&2; exit 2; }
+  [ "$BLOCKED" -lt "$K" ] || { echo "--blocked must be below -k" >&2; exit 2; }
+fi
+# The row's scenario column carries the blocked count, so a blocked cell is
+# never read as the plain scenario of the same name.
+SCEN_LABEL="$SCENARIO"
+[ "$BLOCKED" -gt 0 ] && SCEN_LABEL="${SCENARIO}-blocked${BLOCKED}"
+
+CELL="${MOD_LABEL}-${SCEN_LABEL}-n${N}-k${K}-${TIER}"
 [ "$HITCH" -eq 1 ] && CELL="${CELL}-hitch"
 WORK="$TMP/$CELL"
 MODDIR="$WORK/mods"
@@ -280,6 +299,7 @@ doc = {
     "bbb-bench-part-name": "$PART_NAME",
     "bbb-bench-meter":     $METER,
     "bbb-bench-hitch":     $([ "$HITCH" -eq 1 ] && echo True || echo False),
+    "bbb-bench-blocked":   $BLOCKED,
   },
   "runtime-global": {},
   "runtime-per-user": {},
@@ -334,7 +354,7 @@ grep -E "BENCH-SETUP" "$CREATE_LOG" || { echo "setup mod never reported; see $CR
 # cell quietly builds a plausible rig for a configuration nobody asked for, with
 # a throughput and a balance that look perfectly reasonable. This is the only
 # place that can be seen.
-WANT="BENCH-SETUP scenario=$SCENARIO n=$N k=$K tier=$TIER item=$ITEM part=$PART_NAME meter=$METER hitch=$([ "$HITCH" -eq 1 ] && echo true || echo false) "
+WANT="BENCH-SETUP scenario=$SCENARIO n=$N k=$K tier=$TIER item=$ITEM part=$PART_NAME meter=$METER hitch=$([ "$HITCH" -eq 1 ] && echo true || echo false) blocked=$BLOCKED "
 grep -qF "$WANT" "$CREATE_LOG" || {
   echo "the setup mod did not build the cell that was asked for." >&2
   echo "  asked:  $WANT" >&2
@@ -387,10 +407,67 @@ fi
 echo "==> [$CELL] benchmarking ${TICKS}t x ${RUNS}"
 VERBOSE_ARGS=()
 [ -n "$VERBOSE_TIMINGS" ] && VERBOSE_ARGS=(--benchmark-verbose "$VERBOSE_TIMINGS")
-if ! "$FACTORIO" "${FCONF[@]}" --mod-directory "$MODDIR" --benchmark "$SAVE" \
-      --benchmark-ticks "$TICKS" --benchmark-runs "$RUNS" \
-      "${VERBOSE_ARGS[@]}" --disable-audio >"$RUN_LOG" 2>&1; then
-  echo "benchmark failed; see $RUN_LOG" >&2; tail -40 "$RUN_LOG" >&2; exit 1
+# TIMING ONLY WHILE THE MACHINE IS QUIET. With BENCH_QUIET_PATTERN set, every
+# run is its own process: it starts only after no process whose NAME matches
+# the pattern (pgrep's extended regex, matched against the process name and not
+# its arguments) has been seen for BENCH_QUIET_SETTLE seconds, and a run during
+# which one was seen is thrown away and run again. The clean runs' logs are
+# concatenated into run.log in order, which is the shape one process with
+# --benchmark-runs would have written, so every reader below is unchanged. A
+# cell that cannot collect its clean runs inside BENCH_QUIET_MAXWAIT seconds
+# fails rather than record a loaded measurement.
+QUIET="${BENCH_QUIET_PATTERN:-}"
+REDONE=0
+if [ -z "$QUIET" ]; then
+  if ! "$FACTORIO" "${FCONF[@]}" --mod-directory "$MODDIR" --benchmark "$SAVE" \
+        --benchmark-ticks "$TICKS" --benchmark-runs "$RUNS" \
+        "${VERBOSE_ARGS[@]}" --disable-audio >"$RUN_LOG" 2>&1; then
+    echo "benchmark failed; see $RUN_LOG" >&2; tail -40 "$RUN_LOG" >&2; exit 1
+  fi
+else
+  QUIET_SETTLE="${BENCH_QUIET_SETTLE:-10}"
+  QUIET_DEADLINE=$(( $(date +%s) + ${BENCH_QUIET_MAXWAIT:-3600} ))
+  seen() { pgrep -- "$QUIET" >/dev/null 2>&1; }
+  : >"$RUN_LOG"
+  clean=0
+  calm=0
+  while [ "$clean" -lt "$RUNS" ]; do
+    # A run straight after a clean one starts at once unless a match is
+    # already back; the first run and a redone one wait out the full settle.
+    if seen; then calm=0; fi
+    while [ "$calm" -lt "$QUIET_SETTLE" ]; do
+      [ "$(date +%s)" -lt "$QUIET_DEADLINE" ] || {
+        echo "no quiet stretch: $clean of $RUNS clean runs before BENCH_QUIET_MAXWAIT" >&2; exit 1; }
+      if seen; then calm=0; else calm=$((calm + 1)); fi
+      sleep 1
+    done
+    ONE="$WORK/run.one.log"
+    "$FACTORIO" "${FCONF[@]}" --mod-directory "$MODDIR" --benchmark "$SAVE" \
+      --benchmark-ticks "$TICKS" --benchmark-runs 1 \
+      "${VERBOSE_ARGS[@]}" --disable-audio >"$ONE" 2>&1 &
+    FPID=$!
+    dirty=0
+    while kill -0 "$FPID" 2>/dev/null; do
+      if seen; then dirty=1; fi
+      sleep 0.5
+    done
+    if ! wait "$FPID"; then
+      echo "benchmark failed; see $ONE" >&2; tail -40 "$ONE" >&2; exit 1
+    fi
+    if seen; then dirty=1; fi
+    run_avg="$(grep -oE "avg: [0-9.]+ ms" "$ONE" | head -1 || true)"
+    if [ "$dirty" -eq 1 ]; then
+      calm=0
+      REDONE=$((REDONE + 1))
+      echo "    run redone ($run_avg): a process matching '$QUIET' ran during it"
+    else
+      clean=$((clean + 1))
+      cat "$ONE" >>"$RUN_LOG"
+      echo "    run $clean/$RUNS ($run_avg)"
+    fi
+  done
+  rm -f "$ONE"
+  NOTE="${NOTE:+$NOTE }redone=$REDONE"
 fi
 if grep -qE "stack traceback|Error while running" "$RUN_LOG"; then
   echo "script error during benchmark; see $RUN_LOG" >&2; grep -nE "Error" "$RUN_LOG" | head >&2; exit 1
@@ -570,7 +647,7 @@ if [ ! -f "$RESULTS" ]; then
   printf 'scenario\tmod\tn\tk\ttier\tticks\truns\tavg_ms\tmin_ms\tmax_ms\twhole_us\tbelts_us\tentity_us\tscript_us\tthroughput\tbalance\tfactorio\tdate\tnote\n' > "$RESULTS"
 fi
 printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-  "$SCENARIO" "$MOD_LABEL" "$N" "$K" "$TIER" "$TICKS" "$RUNS" \
+  "$SCEN_LABEL" "$MOD_LABEL" "$N" "$K" "$TIER" "$TICKS" "$RUNS" \
   "$AVG" "$MIN" "$MAX" \
   "${WHOLE_US:-}" "${BELTS_US:-}" "${ENTITY_US:-}" "${SCRIPT_US:-}" \
   "$THROUGHPUT" "${BALANCE:-}" "${FVER:-unknown}" "$DATE" "$NOTE" \

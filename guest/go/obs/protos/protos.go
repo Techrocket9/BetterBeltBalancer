@@ -130,6 +130,7 @@ const (
 	BenchPartName = "bbb-bench-part-name"
 	BenchMeter    = "bbb-bench-meter"
 	BenchHitch    = "bbb-bench-hitch"
+	BenchBlocked  = "bbb-bench-blocked"
 )
 
 // BenchScenarios is every value BenchScenario may take, and the FIRST of them is

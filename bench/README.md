@@ -81,6 +81,8 @@ What it costs is two host calls per chest that has something in it and one per c
 
 The two `control*` scenarios require `--mod none` (they place no balancer part); the other two require a balancer mod.
 
+`--blocked N` blocks outputs. In every rig of a uniform scenario, the first `N` output rows keep their three output belts and have no loader or chest after them, so they back up into the balancer and stay blocked. `N` must be below `K`, so at least one row drains. The meter reads only the rows that drain, so `per_output`, `throughput` and `balance` describe those rows. A control with the same `N` blocks the same rows of its straight belts. In `results.tsv` the scenario column reads `saturated-blocked1`, `control-blocked1` and so on, so a blocked row is never mistaken for the plain scenario.
+
 Against this mod, a uniform cell also times a second audit at create, after everything is built and nothing is pending, and `run.sh` prints it:
 
 ```
@@ -173,7 +175,7 @@ BENCH_TMP=/tmp/bbb-mega BENCH_VPROF_TICKS=3600 MEGA=1 REPS=3 bench/matrix.sh
 - a `saturated` or `control` cell moves zero items, or an idle cell moves any (a rig where nothing moves is an idle map, not a benchmark);
 - a mega cell's worst per-rig balance exceeds 1.25.
 
-`balance` in the TSV is max/min across the `K` output columns; a working balancer sits at 1.000.
+`balance` in the TSV is max/min across the `K` output columns (the columns that drain, with `--blocked`); a working balancer sits at 1.000.
 
 ## Options
 
@@ -195,11 +197,28 @@ BENCH_TMP=/tmp/bbb-mega BENCH_VPROF_TICKS=3600 MEGA=1 REPS=3 bench/matrix.sh
 --meter N        ticks between throughput samples, 0=off  (default: 600)
 --item NAME      item to push through                     (default: iron-ore)
 --part-name NAME the balancer mod's part prototype        (default: per --mod)
+--blocked N      uniform scenarios: the first N output rows of every rig
+                 have no sink and stay blocked; N < K     (default: 0)
 --note TEXT      free-text note recorded in the TSV
 --keep-save      do not delete the generated save
 ```
 
-Environment: `FACTORIO_BIN`, `FKLUA` (the fklua that writes each cell's settings file; default `../FkLua/bin/fklua`), `BB_MODS_SRC` (where the third-party zips live; the default is your Factorio `mods` directory), `BENCH_TMP` (default `bench/tmp`), `BENCH_VPROF_TICKS` (length of the verbose pass; 0 disables it), `BENCH_VPROF_EXTRA` (extra `--benchmark-verbose` counters for that pass, for example `luaGarbageIncremental`), `BENCH_VPROF_FORCE` (run the verbose pass on an engine where it is known to crash), `BENCH_NO_BUILD` (skip the builds that `--mod bbb` and the setup mod run).
+Environment: `FACTORIO_BIN`, `FKLUA` (the fklua that writes each cell's settings file; default `../FkLua/bin/fklua`), `BB_MODS_SRC` (where the third-party zips live; the default is your Factorio `mods` directory), `BENCH_TMP` (default `bench/tmp`), `BENCH_VPROF_TICKS` (length of the verbose pass; 0 disables it), `BENCH_VPROF_EXTRA` (extra `--benchmark-verbose` counters for that pass, for example `luaGarbageIncremental`), `BENCH_VPROF_FORCE` (run the verbose pass on an engine where it is known to crash), `BENCH_NO_BUILD` (skip the builds that `--mod bbb` and the setup mod run), and `BENCH_QUIET_PATTERN`, `BENCH_QUIET_SETTLE` and `BENCH_QUIET_MAXWAIT` (see the next section).
+
+## Timing only while the machine is quiet
+
+Background work that comes and goes, such as a build or another program's batch jobs, can slow a run by more than the costs this harness compares. Interleaving the arms of a geometry handles slow drift but not a burst that lands on one run. Set `BENCH_QUIET_PATTERN` to an extended regular expression matching the names of the processes that make those bursts, and every timed run is gated on them:
+
+- each of the `--runs` runs is its own Factorio process with `--benchmark-runs 1`;
+- a run starts only once no process whose name matches has been seen for `BENCH_QUIET_SETTLE` seconds (default 10). A run straight after a clean one starts at once unless a match is already back;
+- the gate checks twice a second while the run is going and once after it ends. A run during which a match was seen is thrown away and run again;
+- the cell fails if it cannot collect its clean runs within `BENCH_QUIET_MAXWAIT` seconds (default 3600), rather than record a loaded measurement.
+
+The pattern is matched against process names (`pgrep` without `-f`), not command lines. The clean runs' logs are joined in order, so the row is read exactly as without the gate, and the note column gains `redone=R`, the number of runs thrown away. Map creation and the verbose pass are not gated; neither is in `avg_ms`.
+
+```sh
+BENCH_QUIET_PATTERN='^(make|cc)$' bench/run.sh --mod bbb --scenario saturated -n 200 -k 4 --runs 3
+```
 
 `--mod bb2` resolves to `$BB_MODS_SRC/belt-balancer-2_2.0.9.zip` and `--mod bb3` to `$BB_MODS_SRC/belt-balancer-3_*.zip`. `--mod bbb` is this repository: it runs `make zip` (a real file target, so it rebuilds only when something changed) and uses `dist/<name>_<version>.zip`, named from `fklua.toml`. Any other value is a path to a mod zip.
 

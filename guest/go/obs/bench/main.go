@@ -24,6 +24,9 @@
 //	col +3..+4   sink loader, type "input"  (belt -> chest)
 //	col +5       sink steel-chest, drained by the meter
 //
+// With `blocked` set, the first that many rows stop after their output belts:
+// no sink loader and no chest, so they back up into the balancer.
+//
 // The K x K part block is one balancer per rig: the K belts on the west face are
 // its inputs, the K on the east face its outputs.
 //
@@ -127,11 +130,12 @@ type config struct {
 	partName string
 	meter    int
 	hitch    bool
+	blocked  int
 }
 
 var cfg config
 
-// readConfig pulls the eight keys out of `settings.startup`.
+// readConfig pulls the nine keys out of `settings.startup`.
 //
 // The RAW handle plus one index read per key, which is the shipped guest's own
 // idiom for a LuaCustomTable (guest/go/sedge.go's settingMultiEdge): the
@@ -161,6 +165,7 @@ func readConfig() {
 		partName: settingStr(t, protos.BenchPartName),
 		meter:    int(settingNum(t, protos.BenchMeter)),
 		hitch:    settingBool(t, protos.BenchHitch),
+		blocked:  int(settingNum(t, protos.BenchBlocked)),
 	}
 }
 
@@ -446,6 +451,15 @@ func buildRig(s fkapi.LuaSurface, ox, oy int) []fkapi.Object {
 				belt(s, tx, ty)
 			}
 		}
+		// A blocked row keeps its three output belts and loses its loader and
+		// chest, so it backs up into the balancer and is never metered: the
+		// meter's per_output then lists only the drained rows.
+		if row < cfg.blocked {
+			for tx := outX0; tx <= outX0+2; tx++ {
+				belt(s, tx, ty)
+			}
+			continue
+		}
 		sinks = append(sinks, sink(s, outX0, ty))
 	}
 
@@ -584,6 +598,13 @@ func checkConfig() bool {
 		harness.Fatal("bbb-bench: unknown scenario", cfg.scenario)
 		return false
 	}
+	// A blocked row is a uniform rig's row, and at least one row has to be
+	// drained or nothing is metered.
+	if cfg.blocked > 0 && (sc.mega || cfg.blocked >= cfg.k) {
+		harness.Fatal("bbb-bench: blocked must be below k and needs a uniform scenario",
+			cfg.scenario)
+		return false
+	}
 	// A scenario that places parts against a mod that does not define that
 	// prototype fails here rather than at create_entity, 16 x n times over.
 	if sc.parts && !harness.EntityProtoExists(cfg.partName) {
@@ -611,7 +632,7 @@ func benchInit() {
 	s := makeSurface(sw, sh)
 	killEnemies()
 
-	totals = make([]int64, cfg.k)
+	totals = make([]int64, cfg.k-cfg.blocked)
 	rigs = make([]rig, 0, cfg.n)
 	for i := 0; i < cfg.n; i++ {
 		ox := (i % cols) * pitchX
@@ -823,6 +844,7 @@ func reportSetup(built, w, h int) {
 		S(" part=").S(cfg.partName).
 		S(" meter=").I(int64(cfg.meter)).
 		S(" hitch=").B(cfg.hitch).
+		S(" blocked=").I(int64(cfg.blocked)).
 		S(" rigs_built=").I(int64(built)).
 		S(" surface=").I(int64(w)).S("x").I(int64(h)).End()
 }

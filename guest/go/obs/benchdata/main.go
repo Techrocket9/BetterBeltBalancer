@@ -124,6 +124,9 @@ func settings() {
 		// rather than 1.
 		count(protos.BenchMeter, 600, 0, 1000000, "g"),
 		flag(protos.BenchHitch, false, "h"),
+		// How many output rows of each uniform rig end in a belt with nothing
+		// after it, so they back up and stay blocked. 0 is every row drained.
+		count(protos.BenchBlocked, 0, 0, 63, "i"),
 	)
 }
 
