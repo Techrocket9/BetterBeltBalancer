@@ -1,4 +1,20 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.3.11
+Date: 2026-12-04
+  Features:
+    - A third balancer part, the universal balancer part, builds a balancer that stays even when an output is blocked or takes less than its share: the outputs that can still take items share them equally, where an ordinary balancer gives the blocked output's share to the outputs nearest it. When an input runs dry and the outputs are the bottleneck, every input still feeding is drawn equally. Its lit lines are red. It costs three ordinary balancer parts, whatever recipe the startup settings give the ordinary part, and has a research of its own, Universal belt balancer, which comes after Belt balancer and costs the same. Thanks to GennP for the report.
+    - A universal balancer connects at most 32 belts on each side. A belt that would take it past that is not connected: a message says so and the belt comes back to you, as with the 64-belt limit. It has no priority belts, and ALT + P on a universal part says so and changes nothing. Universal parts never join the other two kinds, and holding one kind over another replaces it, as a fast replace does.
+  Changes:
+    - A balancer with more inputs than outputs now splits evenly when only some of its inputs are fed. A 6-in 4-out balancer fed two belts gave its outputs a third, a third, two thirds and two thirds of a belt, and now gives each of them half a belt. This covers balancers with up to 32 belts on a side and at least two outputs. A balancer you already have changes when it is next rebuilt, which happens whenever you add or remove a belt or a part next to it, or change a priority. Thanks to pacak for the report.
+    - When a balancer is rebuilt and cannot hold everything it had, what does not fit now waits inside it instead of landing on the ground. Mining a belt next to a balancer leaves the balancer's items in it, so you get back the belt and what was on it and nothing else. Mining a balancer part still puts what it held into your inventory, and when a balancer is split in two, what neither half can hold still lands on the ground.
+  Bugfixes:
+    - A balancer standing inside the outline of another, such as a small balancer in the mouth of a C-shaped one, is no longer emptied and stopped when the outer one is rebuilt, and the outer one is no longer rebuilt every time the mod is updated. Thanks to Lawlzer for the report and the fix.
+    - A second belt laid against a lane-keeping part that already has one now comes back to your inventory with a message, as it does for the ordinary part, and the balancer keeps running. The belt used to stay where it was laid and stop the balancer.
+    - When two forces merge and two balancers that would become one are over the limit together, both now keep running and keep their items, as when you place a part between them. They used to be taken apart first, spilling what they held. Balancers that touch nothing of the other force are no longer rebuilt by the merge, which used to stop two balancers with a refused part standing between them.
+    - Updating the mod no longer empties and stops one of two balancers with a refused part standing between them: a part that would have joined them over the limit and could not be handed back.
+  Info:
+    - A universal balancer costs more to run than an ordinary one of the same size: about twice the time per tick, and up to about twice the entities and the items inside.
+---------------------------------------------------------------------------------------------------
 Version: 0.3.10
 Date: 2026-11-11
   Changes:
