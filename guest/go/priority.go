@@ -106,6 +106,7 @@ const (
 	msgPrioInputStd  = "bbb.priority-input-unconnected"
 	msgPrioInputRef  = "bbb.priority-input-refused"
 	msgPrioHolding   = "bbb.priority-holding"
+	msgPrioUniv      = "bbb.priority-universal"
 )
 
 // The clauses tellRefusal names the bound with, in the force-wide line and in
@@ -234,14 +235,17 @@ func onTogglePriority(e *fkapi.CustomInputEvent) {
 	setPartPriority(k, prioToggle, e.PlayerIndex)
 }
 
-// isPartEntity says whether an entity is a balancer part of either kind, asked
-// with `name_is` so that no string is copied into the guest heap. Two calls for
-// the lane-keeping part, on a keypress or a paste and never per tick.
+// isPartEntity says whether an entity is a balancer part of any kind, asked
+// with `name_is` so that no string is copied into the guest heap. Up to three
+// calls, on a keypress or a paste and never per tick.
 func isPartEntity(e fkapi.LuaEntity) bool {
 	if ours, err := e.NameIs(PartName); err == nil && ours {
 		return true
 	}
-	ours, err := e.NameIs(LanePartName)
+	if ours, err := e.NameIs(LanePartName); err == nil && ours {
+		return true
+	}
+	ours, err := e.NameIs(UniversalPartName)
 	return err == nil && ours
 }
 
@@ -282,7 +286,8 @@ func onSettingsPasted(p uint32) {
 		return
 	}
 	// The same GROUP, which is force and kind together (cluster.go, laneBit):
-	// a paste between an ordinary part and a lane-keeping one carries nothing.
+	// a paste between parts of two kinds carries nothing. Between two universal
+	// parts both flags are off, so it is the same-flag case below.
 	sid, ok := index[sk]
 	if !ok || pforce[sid] != pforce[did] {
 		return
@@ -394,6 +399,22 @@ func setPartPriority(k key, want int, player uint32) bool {
 	}
 	if (pprio[id] != 0) == on {
 		return true // already what was asked
+	}
+	// A UNIVERSAL PART HAS NO PRIORITY, at every size and through every door:
+	// its network already gives the outputs that can take items equal shares
+	// of what there is, and plan.KindUniversal reads no flag. Asked here so that
+	// the keybind, the paste and the remote method are all refused by one
+	// test. Taking a flag OFF goes through, should one ever be found on a
+	// universal part, because that is the direction that cannot hurt.
+	if on && isUniv(pforce[id]) {
+		logPriorityHead(find(id), k)
+		logS("the part is universal, which has no priority; the flag was not set")
+		logEnd()
+		if player != 0 {
+			prioMsg[0] = fkapi.OfString(msgPrioUniv)
+			flyRefusal(k, prioMsg[:1], player)
+		}
+		return false
 	}
 	root := find(id)
 	surf, ok := surfaceByIndex(k.s)

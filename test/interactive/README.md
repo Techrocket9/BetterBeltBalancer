@@ -2,7 +2,7 @@
 
 Eight things a headless Factorio cannot check, and the scenes the mod portal's animations are captured from. What a headless run cannot check is what a screen shows: where a message appears, what colour it is, whether a cursor shows a build preview or a red block, and whether a sound plays. The gestures themselves are driven by the headless suites, which build their rigs into a committed save that has a player in it and then click and mine from that player's own cursor; every count, every log line and every inventory below is asserted there. This checklist is what is left.
 
-The `bbb-interactive-setup` mod stages a rig for gestures A to E beside spawn on a fresh world, so each of those costs about thirty seconds, stages the five demo scenes in a second column east of them, and stages the lane-keeping part's rigs (L) in a third column east of those. `make interactive-install` builds and installs it; this file is the checklist it exists for. It stages and asserts nothing; the assertions are what you see and the `[BBB]` log lines listed below.
+The `bbb-interactive-setup` mod stages a rig for gestures A to E beside spawn on a fresh world, so each of those costs about thirty seconds, stages the five demo scenes in a second column east of them, stages the lane-keeping part's rigs (L) in a third column east of those, and the universal part's rigs (U) in a fourth. `make interactive-install` builds and installs it; this file is the checklist it exists for. It stages and asserts nothing; the assertions are what you see and the `[BBB]` log lines listed below.
 
 Gestures F and G need no staged rig. They need your own save and your own graphical client.
 
@@ -15,7 +15,7 @@ make install                # the mod itself, into your Factorio mods directory
 make interactive-install    # the rig-staging mod beside it
 ```
 
-Enable both mods and start a new freeplay world with any settings (the setup mod disables the crash site and the intro). You spawn beside the five labelled gesture rigs with 50 express belts, 10 balancer parts and 10 lane-keeping balancer parts in your inventory, and map tags mark every rig and every demo scene. When done, disable `bbb-interactive-setup`; nothing it stages survives into ordinary play.
+Enable both mods and start a new freeplay world with any settings (the setup mod disables the crash site and the intro). You spawn beside the five labelled gesture rigs with 50 express belts, 10 balancer parts, 10 lane-keeping balancer parts and 10 universal balancer parts in your inventory, and map tags mark every rig and every demo scene. When done, disable `bbb-interactive-setup`; nothing it stages survives into ordinary play.
 
 Afterwards, grep `factorio-current.log` in your Factorio user directory for the lines named under each gesture. They are verbose-level `[BBB]` lines, so the mod must be the default build rather than `QUIET=1`.
 
@@ -121,6 +121,22 @@ Every rig here except the two at y = 4 and y = 10 is fed one express belt carryi
 **A recompile and a teardown under load (y = 18).** A lane-keeping 1-in/2-out whose outputs dead-end, so it is full. Lay three belts facing west from (91, 19), against the edgeless part, which gives the balancer a third output. Expected: the new belt fills with iron on one lane and copper on the other, in the same relation to its direction as the feed (on a belt running west, the left lane is the south one), and nothing lands on the ground. Then mine the balancer part by part: the items arrive in your inventory at every step, as in gesture A.
 
 Log lines: `compiled cluster ... 1->2` and `1->3` for the y = 18 recompile, `took back ... items into its new network` for its carry, and no `[BBB] error:` anywhere.
+
+## U. The universal part (x = 114)
+
+The headless `univ` suite counts every port of every universal rig; what is left is what the screen shows and the gestures a script cannot make.
+
+**The look, and what universal means (y = -24 and y = -16).** Two 4-in/4-out balancers, each fed one express belt on its top input, with the other three inputs idle and the third output dead-ended so it backs up: the ordinary part at y = -24 and the universal part at y = -16. The universal balancer's lit lines must be red where the ordinary one's are blue, and its eight parts must read as one machine with no seams, at default zoom and zoomed out. Look at the three open output belts: the universal balancer's are equally sparse, a third of the feed each; the ordinary one's bottom output is twice as dense as the two above it. Turn on alt-mode: the input and output arrows draw on both, and on the red part they must still be legible.
+
+**Priority is refused (y = -16).** Point at the universal part at (115, -16), which carries the top output, and press ALT + P. Expected: a flying note says a universal balancer has no priority belts, the part gains no priority mark, and the balancer's outputs do not change. Then give the ordinary part at (115, -24) priority with ALT + P, copy its settings (shift + right-click) and paste them onto (115, -16) (shift + left-click). Expected: the universal part gains no mark and its balancer is unchanged. Press ALT + P on (115, -24) again to take the ordinary one's priority away.
+
+**The two kinds side by side (y = -6).** A running universal 1-in/1-out over two parts, with two free tiles below it. Place an ordinary balancer part on (114, -5). Expected: it stays a separate one-part balancer, its outline is drawn all the way round, and the universal balancer's outline still runs between them. Then place a universal part on (115, -5). Expected: it fuses into the red balancer with no seam. Run `/bbb-audit`: `drift=0 unbuilt=0`.
+
+**Fast replace between kinds (y = 0).** A running ordinary 1-in/1-out over two parts. Hold a universal part over (114, 0). The cursor must show the fast-replace preview rather than a red block. Place it, then the same on (115, 0). Expected: each ordinary part goes to your inventory, the universal part takes its tile, nothing lands on the ground, and once both are replaced the balancer runs again with red lines. Holding an ordinary part over a universal one replaces it the same way.
+
+**The 33rd belt (y = 41).** A universal column of 34 parts at x = 114, y = 8 to 41: 32 inputs (the top one fed), one output at y = 40, and the bottom part edgeless. Lay a belt facing east on (113, 41). Expected: the belt is not connected, a note says a universal balancer connects at most 32 belts per side and this one would have 33, the belt comes back to your inventory, and the balancer keeps running. Mine the belt again and nothing else changes.
+
+Log lines: `the part is universal, which has no priority` for ALT + P, `is universal with 33 inputs and 1 outputs, over its limit of 32 a side` and `handed the refused piece` for the 33rd belt, and no `[BBB] error:` anywhere.
 
 ## F. Adopting a Belt Balancer 2 or 3 save
 

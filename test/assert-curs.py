@@ -20,6 +20,9 @@ graphical client made (test/fixtures-player/) and drives seven gestures through
                   the middle of a five-part column, which SPLITS it.
   (g) second      a second belt against a part that already has its one.
                   Refused and handed back.
+  (l) second-lane, second-univ
+                  the same on a lane-keeping row and a universal row, whose
+                  parts' registry group carries a kind bit beside the force.
   (f) brdg        a part in the one-tile gap between two 32-port balancers.
                   The merge is over the limit: refused, nothing torn down, both
                   halves still delivering, the part handed back.
@@ -176,27 +179,31 @@ LINE_TILE = (-2, 0)
 # AND BY +1 CLUSTER AND +2 PARTS AGAIN for band (j), whose row has NO network
 # until its underground pair is turned -- two inputs and no output is a
 # half-built state -- so `nets` gains one at `post-urot` and not before.
+# AND BY +2 CLUSTERS, +4 PARTS AND +2 NETWORKS EVERYWHERE for band (l)'s two
+# 1->1 rows, a lane-keeping one and a universal one, built with the rest.
 AUDIT_EXPECT = {
-    "armed":            (12, 170, 10, 0, 0, 0),
-    "post-restore":     (12, 170, 10, 0, 0, 0),
-    "post-end":         (12, 171, 10, 0, 0, 0),
-    "post-lone":        (11, 170, 10, 0, 0, 0),
-    "post-col":         (12, 169, 11, 0, 0, 0),
-    "post-second":      (12, 169, 11, 0, 0, 0),
-    "post-brdg":        (12, 169, 11, 0, 0, 0),
-    "post-lim":         (12, 169, 11, 0, 0, 0),
-    "post-limfull":     (12, 169, 11, 1, 0, 1),
-    "post-bmin-add":    (12, 169, 11, 1, 0, 1),
-    "post-curve-line":  (12, 169, 11, 1, 0, 1),
-    "post-curve-face":  (12, 169, 11, 1, 0, 1),
-    "post-curve":       (12, 169, 11, 1, 0, 1),
-    "post-lb":          (12, 169, 11, 1, 0, 1),
-    "post-urot":        (12, 169, 12, 1, 0, 1),
-    "post-drag":        (13, 189, 13, 1, 0, 1),
-    "post-bmin-mine":   (13, 189, 13, 1, 0, 1),
-    "post-pock":        (12, 184, 12, 1, 0, 1),
-    "final":            (12, 184, 12, 1, 0, 1),
-    "post-unbuild":     (11, 164, 11, 1, 0, 1),
+    "armed":            (14, 174, 12, 0, 0, 0),
+    "post-restore":     (14, 174, 12, 0, 0, 0),
+    "post-end":         (14, 175, 12, 0, 0, 0),
+    "post-lone":        (13, 174, 12, 0, 0, 0),
+    "post-col":         (14, 173, 13, 0, 0, 0),
+    "post-second":      (14, 173, 13, 0, 0, 0),
+    "post-second-lane": (14, 173, 13, 0, 0, 0),
+    "post-second-univ": (14, 173, 13, 0, 0, 0),
+    "post-brdg":        (14, 173, 13, 0, 0, 0),
+    "post-lim":         (14, 173, 13, 0, 0, 0),
+    "post-limfull":     (14, 173, 13, 1, 0, 1),
+    "post-bmin-add":    (14, 173, 13, 1, 0, 1),
+    "post-curve-line":  (14, 173, 13, 1, 0, 1),
+    "post-curve-face":  (14, 173, 13, 1, 0, 1),
+    "post-curve":       (14, 173, 13, 1, 0, 1),
+    "post-lb":          (14, 173, 13, 1, 0, 1),
+    "post-urot":        (14, 173, 14, 1, 0, 1),
+    "post-drag":        (15, 193, 15, 1, 0, 1),
+    "post-bmin-mine":   (15, 193, 15, 1, 0, 1),
+    "post-pock":        (14, 188, 14, 1, 0, 1),
+    "final":            (14, 188, 14, 1, 0, 1),
+    "post-unbuild":     (13, 168, 13, 1, 0, 1),
 }
 
 # What a SATURATED express belt tile holds: four items per lane at the belt's own
@@ -502,6 +509,40 @@ def main():
     if len(find(HANDEDBACK, win)) != 1:
         fail.append("band (g)'s belt was handed back %d times"
                     % len(find(HANDEDBACK, win)))
+
+    # ---- (l) a second belt on the other two kinds --------------------------
+    # Band (g) again, on a lane-keeping row and a universal row. The registry's
+    # group for these parts carries a kind bit beside the force, and the
+    # hand-back searches the tile by force.
+    for kind, nxt in (("lane", "post-second-lane"), ("univ", "post-second-univ")):
+        pre = need("second-%s-pre" % kind)
+        click = need("second-%s-click" % kind)
+        after = need("second-%s-1" % kind)
+        if pre and click and after:
+            print("  second-%s pre  %s" % (kind, fmt(pre)))
+            print("  second-%s post %s" % (kind, fmt(after)))
+            if pre["tile"] != "empty":
+                fail.append("band (l)/%s's target is not empty: %s"
+                            % (kind, pre["tile"]))
+            if click["tile"] != BELT:
+                fail.append("band (l)/%s's belt did not land: %s"
+                            % (kind, click["tile"]))
+            if after["tile"] != "empty":
+                fail.append("band (l)/%s: the refused belt is still standing "
+                            "(%s), so it was not handed back" % (kind, after["tile"]))
+            if after[BELT] != pre[BELT] or after["cursor"] != pre["cursor"]:
+                fail.append("band (l)/%s: the player is not where they started "
+                            "-- %d/%s against %d/%s"
+                            % (kind, after[BELT], after["cursor"], pre[BELT],
+                               pre["cursor"]))
+        win = window("gesture begin name=second-" + kind, "audited tag=" + nxt)
+        if len(find(SEDGE_REFUSED, win)) != 1:
+            fail.append("band (l)/%s produced %d one-belt-per-part refusals and "
+                        "the gesture makes exactly one"
+                        % (kind, len(find(SEDGE_REFUSED, win))))
+        if len(find(HANDEDBACK, win)) != 1:
+            fail.append("band (l)/%s's belt was handed back %d times"
+                        % (kind, len(find(HANDEDBACK, win))))
 
     # ---- (f) the bridge ----------------------------------------------------
     pre, click, after = need("brdg-pre"), need("brdg-click"), need("brdg-1")

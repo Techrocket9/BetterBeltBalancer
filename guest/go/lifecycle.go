@@ -122,12 +122,9 @@ func reconcileArea(si uint32, tx0, ty0, tx1, ty1 int32, what string) {
 	rcFound = rcFound[:0]
 	rcForce = rcForce[:0]
 	setSearchBox(tx0, ty0, tx1, ty1)
-	// Both kinds, the lane-keeping part's group carrying laneBit (cluster.go).
-	for kind := 0; kind < 2; kind++ {
-		name, bit := PartName, uint32(0)
-		if kind == 1 {
-			name, bit = LanePartName, laneBit
-		}
+	// Every kind, each group carrying its kind's bit (cluster.go).
+	for kind := 0; kind < len(partKinds); kind++ {
+		name, bit := partKinds[kind].name, partKinds[kind].bit
 		nameFilter = fkapi.OfString(name)
 		ents, err := s.FindEntitiesFiltered(findByName)
 		if err != nil {
@@ -361,30 +358,40 @@ func onForcesMerged(src, dst uint32) {
 		return
 	}
 	// One carry transaction, for the same reason reconcileArea is one: every
-	// cluster torn down at step 2 is rebuilt at step 5, under a root the remap
+	// cluster torn down at step 4 is rebuilt at step 5, under a root the remap
 	// may have changed but over the same tiles. A merge of two forces is a
 	// recompile of both, not a removal of either.
 	beginCarry()
 
-	// 1. Which networks must come down. Every cluster of the source force --
-	//    its stored force index is about to be wrong -- and every cluster of the
-	//    destination force that TOUCHES one, because one of the two is about to
-	//    stop being a root. Both are marked; the flush deduplicates.
+	// 1. Which networks must come down: every cluster of the source force that
+	//    TOUCHES one of the destination force, and that one, because the two
+	//    are about to be one cluster and one of their roots is about to stop
+	//    being a root. Both are marked; the flush deduplicates.
 	//
-	//    BOTH KINDS OF PART MOVE, and each keeps its kind: the group is the
-	//    force with laneBit beside it (cluster.go), so the compare is on
-	//    realForce and the remap below carries the bit across.
+	//    A SOURCE CLUSTER THAT TOUCHES NOTHING IS NOT TORN DOWN, and until
+	//    2026-12-04 it was, because its stored force was about to be wrong. Its
+	//    stored force is remapped at step 4 instead, and step 5 compiles it like
+	//    any other cluster: a fingerprint skip when nothing about it moved, a
+	//    recompile of its own when the merge gave it edges (the other force's
+	//    belts pointing into its parts become edges now), and a refusal BEFORE
+	//    the teardown when it is past a bound -- which is what a cluster already
+	//    refused is. Torn down here, that one came down and was refused again,
+	//    and what it held spilled (the `univ` suite's `ufref`).
+	//
+	//    EVERY KIND OF PART MOVES, and each keeps its kind: the group is the
+	//    force with its kind's bit beside it (cluster.go), so the compare is on
+	//    realForce and the remap below carries the bits across.
 	moved := uint32(0)
 	for i := uint32(1); i < uint32(len(parent)); i++ {
 		if !alive[i] || realForce(pforce[i]) != src {
 			continue
 		}
 		moved++
-		markDead(find(i))
 		k := ppos[i]
 		for d := 0; d < len(dirs); d++ {
 			if nb, ok := index[key{k.s, k.x + dirs[d][0], k.y + dirs[d][1]}]; ok &&
-				pforce[nb] == dst|(pforce[i]&laneBit) {
+				pforce[nb] == dst|(pforce[i]&kindBits) {
+				markDead(find(i))
 				markDead(find(nb))
 			}
 		}
@@ -395,21 +402,22 @@ func onForcesMerged(src, dst uint32) {
 		endCarry()
 		return
 	}
-	// 2. Down they come, items handed back, slots released.
-	flushDead()
-
-	// 3. The remap itself -- of the registry, and of the pools step 2 drained,
-	//    which carry the force their networks were built with and would
-	//    otherwise be unrecognisable to the cluster that inherits them.
+	// 2. The remap itself, of the registry, BEFORE anything comes down. A
+	//    merge that would be over a limit is then a merge flushDead can see:
+	//    the roots step 1 queued that step 3 absorbs into another cluster are
+	//    exactly what a bridging part leaves behind, and spareOverLimitMerges
+	//    strands their networks instead of demolishing two working balancers
+	//    (limit.go, "The merge"). A teardown reads nothing but its own netInfo,
+	//    so it does not mind running after the remap; the classification the
+	//    spare asks for needs the remapped force, because the engine has already
+	//    moved every belt.
 	for i := uint32(1); i < uint32(len(parent)); i++ {
 		if alive[i] && realForce(pforce[i]) == src {
-			pforce[i] = dst | (pforce[i] & laneBit)
+			pforce[i] = dst | (pforce[i] & kindBits)
 		}
 	}
-	remapCarryForce(src, dst)
-	remapCarryForce(src|laneBit, dst|laneBit)
 
-	// 4. Re-derive every component of the surviving force. The remap can only
+	// 3. Re-derive every component of the surviving force. The remap can only
 	//    ADD adjacencies -- two parts that were separated by a force boundary
 	//    are now neighbours, and no pair that was joined can have come apart --
 	//    so a flood fill per unvisited node is a complete re-derivation, and it
@@ -424,9 +432,34 @@ func onForcesMerged(src, dst uint32) {
 		markLive(rebuildComponent(i))
 		clusters++
 	}
+
+	// 4. Down they come, items handed back, slots released, except what a
+	//    refused merge strands. Then the pools this step drained, and every
+	//    network still standing under the source force -- the clusters step 1
+	//    left alone and the networks this step stranded -- which carry the force
+	//    they were built with and would otherwise be unrecognisable to the
+	//    cluster that inherits them. By node id, so every client agrees; each
+	//    entry is rewritten on its own, so the order changes nothing anyway.
+	//
+	//    THE BRIDGING-TILE SHORTCUT IS OFF FOR THE WHOLE MERGE (limit.go,
+	//    overLimitMerge): it reasons about a part being placed, and a force
+	//    merge adds edges to tiles that were already there.
+	forceMerging = true
+	flushDead()
+	for kind := 0; kind < len(partKinds); kind++ {
+		b := partKinds[kind].bit
+		remapCarryForce(src|b, dst|b)
+	}
+	for i := uint32(1); i < uint32(len(parent)); i++ {
+		if ni, ok := nets[i]; ok && realForce(ni.force) == src {
+			ni.force = dst | (ni.force & kindBits)
+			nets[i] = ni
+		}
+	}
 	// 5. And rebuild. Most of these are fingerprint skips: a balancer nowhere
 	//    near the merge has the same edge list it had a moment ago.
 	flush()
+	forceMerging = false
 	endCarry()
 
 	logStart("forces merged: ")
@@ -697,7 +730,11 @@ func rebuildFromWorld() {
 		markLive(r)
 	}
 
-	sweepOrphanSlots()
+	// A cluster the sweep found a refused merge's second network under was
+	// counted as adopted above if its interfaces matched; it is re-judged now.
+	moved := sweepOrphanSlots()
+	adopted -= moved
+	rebuilt += moved
 	flush()
 	rebuildingFromWorld = false
 	// The silent refusals above, requeued now that the flush's drain is over
@@ -756,8 +793,10 @@ func rebuildFromWorld() {
 
 // registerPartsOn puts every part on one surface into the registry.
 func registerPartsOn(s fkapi.LuaSurface, si uint32) uint32 {
-	n := registerKindOn(s, si, PartName, 0)
-	n += registerKindOn(s, si, LanePartName, laneBit)
+	n := uint32(0)
+	for kind := 0; kind < len(partKinds); kind++ {
+		n += registerKindOn(s, si, partKinds[kind].name, partKinds[kind].bit)
+	}
 	// Nothing is compiled yet: the caller decides per cluster whether to adopt
 	// the network already standing or to build a new one.
 	deadRoots = deadRoots[:0]
@@ -985,17 +1024,27 @@ func adoptMatches(edges []plan.Edge) bool {
 // This is also where a prototype rename lands. Our four prototypes are ours, so
 // they can only be renamed by a version of this mod -- which is a rebuilt guest,
 // which is exactly the path that arrives here.
-func sweepOrphanSlots() {
+//
+// A SLOT NO CLUSTER CLAIMED IS NOT ALWAYS AN ORPHAN. A refused merge leaves two
+// networks standing under one cluster (limit.go, "The merge"), and the cluster
+// claims only the slot its first interface leads to. The other one's
+// interfaces still stand on the cluster's own parts, linked into its slot, and
+// sweeping it here destroyed the network and every item in it, left that half
+// of the balancer dead, and let the cluster pass as adopted (the `univ` suite's
+// `uup`, red before keepStranded). keepStranded asks the unclaimed slot's
+// linked belts where they lead first, which costs nothing in a save with no
+// unclaimed slot. It returns how many clusters it took back from `adopted`.
+func sweepOrphanSlots() uint32 {
 	hid, ok := hiddenSurface()
 	if !ok {
 		nextSlot = 1
 		freeSlots = freeSlots[:0]
-		return
+		return 0
 	}
 	allNameFilter = fkapi.OfString(nameLinkedBelt)
 	ents, err := hid.FindEntitiesFiltered(findByNameAll)
 	if err != nil {
-		return
+		return 0
 	}
 	rfwSlots = rfwSlots[:0]
 	maxSlot := uint32(0)
@@ -1030,7 +1079,7 @@ func sweepOrphanSlots() {
 		maxSlot = rfwMaxClaim
 	}
 
-	orphans := uint32(0)
+	orphans, moved := uint32(0), uint32(0)
 	freeSlots = freeSlots[:0]
 	// Descending, so the LIFO free list hands the low slots out first -- which
 	// is what a fresh allocator does, and keeps a save's slot numbering stable.
@@ -1038,7 +1087,6 @@ func sweepOrphanSlots() {
 		if _, claimed := rfwClaim[s]; claimed {
 			continue
 		}
-		freeSlots = append(freeSlots, s)
 		occupied := false
 		for j := range rfwSlots {
 			if rfwSlots[j] == s {
@@ -1046,6 +1094,15 @@ func sweepOrphanSlots() {
 				break
 			}
 		}
+		if occupied {
+			if kept, adopted := keepStranded(hid, s); kept {
+				if adopted {
+					moved++
+				}
+				continue
+			}
+		}
+		freeSlots = append(freeSlots, s)
 		if !occupied {
 			continue
 		}
@@ -1059,6 +1116,193 @@ func sweepOrphanSlots() {
 		logS(" orphaned hidden entities from slots no cluster claims")
 		logEnd()
 	}
+	return moved
+}
+
+// keepStranded reads where an unclaimed slot's linked belts lead, and when
+// they lead onto the parts of a standing cluster, puts the network back in the
+// state the guest that refused the merge held it in: on `stranded`, beside the
+// cluster's own network, which is stranded too (limit.go, spareMerge says why).
+// Everything downstream is then the live guest's machinery: the audit counts
+// both networks and the drift, the compile refuses the cluster before any
+// teardown, a reclaim brings both down into one pool when the edge list comes
+// back under the limit, and mining the bridge releases each half.
+//
+// EACH NETWORK IS KEYED UNDER THE SMALLEST NODE CARRYING ONE OF ITS OWN
+// INTERFACES, WITH THE BOX OF THOSE INTERFACES, AND THE CLUSTER'S OWN IS MOVED
+// TO MATCH. The guest that refused the merge keyed each half's network under
+// that half's old root with that half's box, and a split then cost nothing. A
+// fresh heap has new ids and does not know where the halves are, and
+// inspectNetwork recorded the cluster's own network under the root with the
+// WHOLE cluster's box and whichever slot its first interface led to, which can
+// be the other half's. Left like that, a split opened a pool over both halves
+// and handed half of one balancer's items to the other (the `univ` suite's
+// `uup`, measured 2026-12-04: 559 of C's iron into D). Keyed by its own
+// interfaces, each network lies inside its own half; a half whose root is not
+// that key is given it on the split (limit.go, reclaimStranded).
+//
+// Neither network's fingerprint can be known, so both are set to 0, which no
+// edge list produces and which marks an entry this pass wrote: a half that
+// splits off is torn down and rebuilt, its items carried, where the live
+// guest's split is free.
+//
+// `adopted` says the cluster had been counted as adopted (it was not queued),
+// so the caller moves it to the rebuilt count.
+func keepStranded(hid fkapi.LuaSurface, slot uint32) (kept, adopted bool) {
+	root, vs, n, ok := slotInterfaces(hid, slot, &keepIDs)
+	if !ok || root == 0 {
+		return false, false
+	}
+	if ni, had := nets[root]; had && !onStranded(root) {
+		keepOwn(hid, root, ni)
+	}
+	// Re-read: keepOwn read the other slot into its own scratch, and this
+	// slot's box is wanted below.
+	root, vs, n, ok = slotInterfaces(hid, slot, &keepIDs)
+	if !ok || root == 0 {
+		return false, false
+	}
+	kn := uint32(0)
+	for _, id := range keepIDs {
+		if _, keyed := nets[id]; !keyed && (kn == 0 || id < kn) {
+			kn = id
+		}
+	}
+	rfwClaim[slot] = root
+	if kn == 0 {
+		// Every node under this network already keys one, which interfaces
+		// on disjoint tiles cannot do. It is left standing and claimed, which
+		// keeps its items where they are; the next audit reports the cluster.
+		logErrStart("rebuild: a refused merge's network in slot ")
+		logU(slot)
+		logS(" has no node to be kept under; left standing")
+		logEnd()
+		return true, false
+	}
+	nets[kn] = netInfo{fp: 0, slot: slot, surf: vs, force: pforce[root],
+		x0: keepX0, y0: keepY0, x1: keepX1, y1: keepY1, ents: n}
+	addStranded(kn)
+	adopted = true
+	for i := range liveRoots {
+		if liveRoots[i] == root {
+			adopted = false
+			break
+		}
+	}
+	markLive(root)
+	if verboseLog {
+		logStart("cluster ")
+		logU(root)
+		logS(": a refused merge's network in slot ")
+		logU(slot)
+		logS(" is kept under node ")
+		logU(kn)
+		logS(", not swept as an orphan")
+		logEnd()
+	}
+	return true, adopted
+}
+
+// keepOwn moves the network inspectNetwork recorded under `root` to the
+// smallest node carrying one of its interfaces, with their box, and strands
+// it. Once per cluster: afterwards the root is either not a key or stranded.
+func keepOwn(hid fkapi.LuaSurface, root uint32, ni netInfo) {
+	r, _, n, ok := uint32(0), uint32(0), uint32(0), false
+	if ni.slot != 0 {
+		r, _, n, ok = slotInterfaces(hid, ni.slot, &ownIDs)
+	}
+	if !ok || r != root || n == 0 {
+		// Its slot could not be read back to this cluster's parts: kept where
+		// it is, under the root, as before 2026-12-04.
+		ni.fp = 0
+		nets[root] = ni
+		addStranded(root)
+		return
+	}
+	k := ownIDs[0]
+	for _, id := range ownIDs {
+		if id < k {
+			k = id
+		}
+	}
+	delete(nets, root)
+	nets[k] = netInfo{fp: 0, slot: ni.slot, surf: ni.surf, force: ni.force,
+		x0: keepX0, y0: keepY0, x1: keepX1, y1: keepY1, ents: n}
+	addStranded(k)
+}
+
+var (
+	// keepStranded's and keepOwn's scratch: the nodes one slot's interfaces
+	// stand on, and the box of their tiles from the last slotInterfaces.
+	keepIDs, ownIDs                []uint32
+	keepX0, keepY0, keepX1, keepY1 int32
+)
+
+// slotInterfaces reads one hidden slot's linked belts and where they lead on
+// the visible surfaces: the live cluster they stand on (`ok` false if two),
+// its surface, how many, the nodes into `ids`, and their box into keepX0..1.
+// A jumper inside the slot leads back onto the hidden surface and is skipped.
+func slotInterfaces(hid fkapi.LuaSurface, slot uint32, ids *[]uint32) (root, vs, n uint32, ok bool) {
+	*ids = (*ids)[:0]
+	ox, oy := slotOrigin(slot)
+	setSearchBox(ox, oy, ox+slotW-1, oy+slotH-1)
+	nameFilter = fkapi.OfString(nameLinkedBelt)
+	ents, err := hid.FindEntitiesFiltered(findByName)
+	if err != nil {
+		return 0, 0, 0, false
+	}
+	for i := range ents {
+		nb, err := (fkapi.LuaEntity{Object: ents[i]}).LinkedBeltNeighbour()
+		if err != nil || nb == nil || !nb.Valid() {
+			continue
+		}
+		e := fkapi.LuaEntity{Object: *nb}
+		si, err := e.SurfaceIndex()
+		if err != nil || si == hiddenIdx {
+			continue
+		}
+		p, err := e.Position()
+		if err != nil {
+			continue
+		}
+		tx, ty := floorTile(p.X), floorTile(p.Y)
+		id, has := index[key{si, tx, ty}]
+		if !has || int(id) >= len(alive) || !alive[id] {
+			continue
+		}
+		r := find(id)
+		if root == 0 {
+			root, vs = r, si
+			keepX0, keepY0, keepX1, keepY1 = tx, ty, tx, ty
+		} else if r != root {
+			return 0, 0, 0, false
+		}
+		if tx < keepX0 {
+			keepX0 = tx
+		}
+		if tx > keepX1 {
+			keepX1 = tx
+		}
+		if ty < keepY0 {
+			keepY0 = ty
+		}
+		if ty > keepY1 {
+			keepY1 = ty
+		}
+		n++
+		*ids = append(*ids, id)
+	}
+	return root, vs, n, true
+}
+
+// onStranded reports whether a node keys a stranded network.
+func onStranded(id uint32) bool {
+	for i := range stranded {
+		if stranded[i] == id {
+			return true
+		}
+	}
+	return false
 }
 
 // ---------------------------------------------------------------------------

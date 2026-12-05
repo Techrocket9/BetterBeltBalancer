@@ -42,6 +42,14 @@ const PartName = "bbb-balancer-part"
 // (cluster.go). See agents/features/lane-part.md.
 const LanePartName = "bbb-lane-balancer-part"
 
+// UniversalPartName is the UNIVERSAL part: the same 1x1 machine, compiled as
+// plan.KindUniversal, whose outputs stay even when some are blocked or slow and
+// whose inputs are drawn evenly when some are idle, at a cost in entities,
+// items held and recirculation. It never joins another kind (`univBit`,
+// cluster.go), has no priority ports, and holds 32 belts a side. See
+// agents/features/universal-part.md.
+const UniversalPartName = "bbb-universal-balancer-part"
+
 // AuditName is a marker entity, defined in mod-data/prototypes/hidden.lua,
 // that nothing but a script can place. Building one asks the guest to check
 // every cluster's stored fingerprint against a from-scratch classification of
@@ -124,7 +132,7 @@ var entityFilter = append(
 		Key: fkapi.OfString("filter"),
 		Val: fkapi.OfString("transport-belt-connectable"),
 	})},
-	fkapi.NameFilter(PartName, LanePartName, AuditName, ProbeName, LegacyPartName)...,
+	fkapi.NameFilter(PartName, LanePartName, UniversalPartName, AuditName, ProbeName, LegacyPartName)...,
 )
 
 func init() {
@@ -641,7 +649,7 @@ func onEventBody(id, ptr uint32) {
 		return
 	}
 
-	if name == PartName || name == LanePartName {
+	if bit, part := kindBitOf(name); part {
 		k := key{s: si, x: floorTile(pos.X), y: floorTile(pos.Y)}
 		f := uint32(0)
 		if what == evAppear {
@@ -652,11 +660,9 @@ func onEventBody(id, ptr uint32) {
 			if f, ok = forceOf(obj); !ok {
 				return
 			}
-			if name == LanePartName {
-				f |= laneBit
-			}
+			f |= bit
 			// A PART OF ANOTHER GROUP ON A REGISTERED TILE MEANS THE ONE THAT
-			// WAS THERE IS GONE. Two parts cannot share a tile, and the two
+			// WAS THERE IS GONE. Two parts cannot share a tile, and the three
 			// kinds are one fast-replaceable group, so a player can hold one
 			// kind over the other. A player's gesture mines the old part first
 			// and this never fires; a script's `fast_replace` raises nothing for

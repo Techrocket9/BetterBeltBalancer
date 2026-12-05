@@ -356,8 +356,10 @@ func TestTheLocaleFileRenamesNoTechnologyOfTheGames(t *testing.T) {
 		// belongs here because [Plan] declares it: `technology-name.bbb-balancer`
 		// names a technology nobody else has, and without it the research screen
 		// shows the player the raw key. [TechName] is the whole of what this
-		// plan declares, with [LaneTechName] beside it for the same reason.
-		if e.Section != "technology-name" || e.Key == TechName || e.Key == LaneTechName {
+		// plan declares, with [LaneTechName] and [UniversalTechName] beside it
+		// for the same reason.
+		if e.Section != "technology-name" || e.Key == TechName || e.Key == LaneTechName ||
+			e.Key == UniversalTechName {
 			continue
 		}
 		t.Errorf("[technology-name] %s is defined in this mod's own locale "+

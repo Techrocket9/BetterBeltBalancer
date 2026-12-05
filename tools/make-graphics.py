@@ -12,7 +12,8 @@ actually ends.
     python3 tools/make-graphics.py                    # or: make graphics
     python3 tools/make-graphics.py --priority          # or: make graphics-priority
     python3 tools/make-graphics.py --lane              # or: make graphics-lane
-    python3 tools/make-graphics.py --preview /tmp/look.png [--half] [--lane]
+    python3 tools/make-graphics.py --universal         # or: make graphics-universal
+    python3 tools/make-graphics.py --preview /tmp/look.png [--half] [--lane|--universal]
 
 Outputs (committed, so `make mod` works without Python):
 
@@ -21,6 +22,8 @@ Outputs (committed, so `make mod` works without Python):
     mod-data/graphics/entity/io-arrows.png                     256x32, 8 cells of 32
     mod-data/graphics/entity/lane-balancer-part-variants.png   --lane, from the first
     mod-data/graphics/icons/lane-balancer-part.png             --lane, from the second
+    mod-data/graphics/entity/universal-balancer-part-variants.png  --universal, likewise
+    mod-data/graphics/icons/universal-balancer-part.png            --universal, likewise
 
 THE SHEET IS 94 CELLS AND ONLY THE FIRST 47 ARE SHAPES. Cell 47+i is cell i with
 a priority badge composited onto it, because the guest encodes a part's PRIORITY
@@ -48,6 +51,12 @@ byte. It is a function of each pixel alone, so the green tiles fuse wherever
 the blue ones do, and re-running it after the blue sheet is redrawn re-derives
 the green one. `--preview ... --lane` assembles the shapes from the COMMITTED
 sheets: blue, green, and green badged.
+
+`--universal` is `--lane` with the glow turned red instead of green, for the
+universal part, by the same band and weights and a different shift. Its badged
+half is derived like the rest and never shown, because a universal part has no
+priority flag; the cells are there so that skin's variation numbers mean the
+same picture on all three sheets.
 
 `--preview` writes nothing into the mod: it assembles the five named shapes into
 one image the way the game would, which is the only honest way to judge whether
@@ -570,6 +579,7 @@ def priority_sheet():
 # on its way to green, which is the fringe this is here to avoid.
 
 LANE_SHIFT = -68.0             # degrees: cyan 190 lands on green 122
+UNIV_SHIFT = 166.0             # degrees: cyan 190 lands on red 356
 LANE_FULL = (168.0, 205.0)     # hue band moved all the way
 LANE_FADE = (152.0, 214.0)     # weight is 0 outside this
 LANE_SAT = (0.05, 0.12)        # saturation floor: 0 below, 1 above
@@ -590,9 +600,9 @@ def lane_weight(h, s):
     return w * smoothstep(LANE_SAT[0], LANE_SAT[1], s)
 
 
-def lane_pixel(p):
-    """One pixel, cyan glow turned green. Alpha and every warm or grey pixel
-    come back as they went in."""
+def lane_pixel(p, shift=LANE_SHIFT):
+    """One pixel, cyan glow turned by `shift` degrees (green by default).
+    Alpha and every warm or grey pixel come back as they went in."""
     r, g, b, a = p
     if a == 0:
         return p
@@ -600,27 +610,28 @@ def lane_pixel(p):
     w = lane_weight(h * 360.0, s)
     if w <= 0.0:
         return p
-    q = colorsys.hsv_to_rgb(((h * 360.0 + LANE_SHIFT) % 360.0) / 360.0, s, v)
+    q = colorsys.hsv_to_rgb(((h * 360.0 + shift) % 360.0) / 360.0, s, v)
     out = tuple(min(255, max(0, int(math.floor(c + (255.0 * d - c) * w + 0.5))))
                 for c, d in zip((r, g, b), q))
     return out + (a,)
 
 
-def lane_rows(rows):
+def lane_rows(rows, shift=LANE_SHIFT):
     memo = {}
     out = []
     for row in rows:
         line = []
         for p in row:
             if p not in memo:
-                memo[p] = lane_pixel(p)
+                memo[p] = lane_pixel(p, shift)
             line.append(memo[p])
         out.append(line)
     return out
 
 
-def lane_sheet():
-    """Write the lane-keeping part's sheet and icon from the committed blue ones.
+def lane_sheet(prefix="lane", shift=LANE_SHIFT):
+    """Write the lane-keeping part's sheet and icon from the committed blue ones
+    (or, with prefix "universal" and UNIV_SHIFT, the universal part's).
 
     READS balancer-part-variants.png and balancer-part.png and never writes
     them. Deterministic and idempotent: the output is a function of the input's
@@ -628,13 +639,13 @@ def lane_sheet():
     """
     pairs = (
         (os.path.join(GFX, "entity", "balancer-part-variants.png"),
-         os.path.join(GFX, "entity", "lane-balancer-part-variants.png")),
+         os.path.join(GFX, "entity", prefix + "-balancer-part-variants.png")),
         (os.path.join(GFX, "icons", "balancer-part.png"),
-         os.path.join(GFX, "icons", "lane-balancer-part.png")),
+         os.path.join(GFX, "icons", prefix + "-balancer-part.png")),
     )
     for src_path, dst_path in pairs:
         src, srgb = read_png(src_path)
-        dst = lane_rows(src)
+        dst = lane_rows(src, shift)
         moved = 0
         for row, out in zip(src, dst):
             for p, q in zip(row, out):
@@ -716,14 +727,18 @@ def assemble(art):
     return img
 
 
-def lane_preview(path, half=False):
+def lane_preview(path, half=False, prefix="lane"):
     """The same shapes from the COMMITTED sheets: blue, then green, then green
-    with every part badged. Judges the artist's cells, not the placeholder."""
+    with every part badged. Judges the artist's cells, not the placeholder.
+    With prefix "universal", blue and then red, and no badged row: a universal
+    part is never badged."""
     masks = variant_masks()
     rows = []
-    for name, badged in (("balancer-part-variants.png", 0),
-                         ("lane-balancer-part-variants.png", 0),
-                         ("lane-balancer-part-variants.png", len(masks))):
+    sheets = [("balancer-part-variants.png", 0),
+              (prefix + "-balancer-part-variants.png", 0)]
+    if prefix == "lane":
+        sheets.append((prefix + "-balancer-part-variants.png", len(masks)))
+    for name, badged in sheets:
         src, _ = read_png(os.path.join(GFX, "entity", name))
 
         def art(m, src=src, badged=badged):
@@ -766,9 +781,11 @@ def main():
 
     write_png(os.path.join(GFX, "entity", "io-arrows.png"), arrow_strip())
 
-    # The green pair is derived from the blue pair just written, so a re-theme
-    # cannot leave the lane-keeping part wearing the old one.
+    # The green and red pairs are derived from the blue pair just written, so a
+    # re-theme cannot leave the lane-keeping or universal part wearing the old
+    # one.
     lane_sheet()
+    lane_sheet("universal", UNIV_SHIFT)
 
     print("%d variants, %d per row" % (len(masks), COLS))
 
@@ -776,10 +793,17 @@ def main():
 if __name__ == "__main__":
     if "--preview" in sys.argv:
         i = sys.argv.index("--preview")
-        look = lane_preview if "--lane" in sys.argv else preview
-        look(sys.argv[i + 1], half="--half" in sys.argv)
+        half = "--half" in sys.argv
+        if "--lane" in sys.argv:
+            lane_preview(sys.argv[i + 1], half)
+        elif "--universal" in sys.argv:
+            lane_preview(sys.argv[i + 1], half, "universal")
+        else:
+            preview(sys.argv[i + 1], half)
     elif "--lane" in sys.argv:
         lane_sheet()
+    elif "--universal" in sys.argv:
+        lane_sheet("universal", UNIV_SHIFT)
     elif "--priority" in sys.argv:
         priority_sheet()
     else:

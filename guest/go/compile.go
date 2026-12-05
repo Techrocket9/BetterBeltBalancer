@@ -598,8 +598,13 @@ func classifyEdges(surf fkapi.LuaSurface, tiles []key, force uint32) []plan.Edge
 		// engine that lets a part hold two belts is both of them, and that is
 		// the intended reading: a player flags a PART. One map point query, no
 		// host call, on a walk that is already doing one per side.
+		//
+		// A UNIVERSAL PART HAS NONE: the flag is never raised on one
+		// (priority.go, skin.go), and a flag that got there anyway is not
+		// read, so nothing downstream of the edge list (the fingerprint, the
+		// refusals, the capacity guard) ever sees a priority on one.
 		prio := false
-		if id, ok := index[k]; ok {
+		if id, ok := index[k]; ok && !isUniv(force) {
 			prio = pprio[id] != 0
 		}
 		onTile := uint32(0)
@@ -1028,6 +1033,16 @@ func linkName(l plan.LinkType) string {
 	return ""
 }
 
+// planKind is the network a group's clusters are built as: the universal
+// part's own, or the plain construction the ordinary and lane-keeping parts
+// share (the lane-keeping one then loses its lane splitters to KeepLanes).
+func planKind(g uint32) plan.Kind {
+	if isUniv(g) {
+		return plan.KindUniversal
+	}
+	return plan.KindPlain
+}
+
 // compile (re)builds one cluster's network.
 //
 // Returns false only for a real failure, which is always logged loudly: a
@@ -1095,7 +1110,7 @@ func compile(root uint32) bool {
 	// not be joined is inert -- the same degradation as a belt this guest never
 	// heard about (agents/architecture/runtime-model.md, "The failure envelope") -- and limit.go tells the
 	// player and offers the piece back. See agents/maxports.md §4.
-	if pt, over := overLimitShape(edges); over {
+	if pt, over := overLimitShape(edges, force); over {
 		refuseShape(root, fp, pt, tiles, force)
 		return false
 	}
@@ -1132,7 +1147,7 @@ func compile(root uint32) bool {
 
 	slot := allocSlot()
 	ox, oy := slotOrigin(slot)
-	ops, pt, fits := plan.Build(opBuf, edges, ox, oy)
+	ops, pt, fits := plan.BuildKind(opBuf, edges, ox, oy, planKind(force))
 	opBuf = ops
 	if isLane(force) {
 		plan.KeepLanes(ops)
@@ -1157,6 +1172,10 @@ func compile(root uint32) bool {
 		case pt.P > plan.MaxPorts:
 			logS(", over the limit of ")
 			logU(plan.MaxPorts)
+		case isUniv(force):
+			logS(", past the universal part's ")
+			logU(plan.UniversalMaxSide)
+			logS(" a side")
 		case pt.QIn > 0:
 			logS(" with ")
 			logU(uint32(pt.QIn))

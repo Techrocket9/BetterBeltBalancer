@@ -64,6 +64,8 @@ import (
 const (
 	surfName = "bbb-curs"
 	part     = "bbb-balancer-part"
+	lanePart = "bbb-lane-balancer-part"
+	univPart = "bbb-universal-balancer-part"
 	belt     = "express-transport-belt"
 	loader   = protos.CursLoader
 	plate    = "iron-plate"
@@ -190,7 +192,15 @@ const (
 	dragRows = 10
 	dragGap  = 6
 
-	rows = drag + dragRows + 12
+	// (l) BAND (g) AGAIN ON THE OTHER TWO KINDS: a lane-keeping 1->1 row and a
+	// universal 1->1 row, each part carrying its one belt, and a second belt on
+	// the input part's free north face. The registry's group for these parts
+	// carries the kind bit beside the force (cluster.go), and the hand-back is
+	// the one engine call that searches by that force.
+	kindL = drag + dragRows + 12
+	kindU = kindL + 6
+
+	rows = kindU + 12
 )
 
 // The tile each gesture is aimed at, so that the observer, the log and the
@@ -209,6 +219,8 @@ var (
 	lbeltTarget  = harness.XY{X: 0, Y: lbeltFace}
 	urotNear     = harness.XY{X: 2, Y: urot}
 	urotFar      = harness.XY{X: 5, Y: urot}
+	kindLTarget  = harness.XY{X: 0, Y: kindL - 1}
+	kindUTarget  = harness.XY{X: 0, Y: kindU - 1}
 )
 
 // curveLine is the forward line of band (h): laid west to east, one belt per
@@ -735,6 +747,19 @@ func gSecondBelt() {
 	out.Open("gesture end name=second-belt").End()
 }
 
+// gKindSecond is band (g)'s gesture against a row of another kind of part.
+func gKindSecond(name string, y int, target harness.XY) func() {
+	return func() {
+		out.Open("gesture begin name=second-").S(name).End()
+		stand(target)
+		hold(belt, 5)
+		sample("second-"+name+"-pre", target, y-4, y+3, plate, belt, part)
+		click(target, &dirS)
+		sample("second-"+name+"-click", target, y-4, y+3, plate, belt, part)
+		out.Open("gesture end name=second-").S(name).End()
+	}
+}
+
 // ---------------------------------------------------------------------------
 // (d) the miner's pocket
 // ---------------------------------------------------------------------------
@@ -1117,6 +1142,16 @@ func buildDrag(s fkapi.LuaSurface) {
 	}
 }
 
+// buildKinds is band (l)'s two rows.
+func buildKinds(s fkapi.LuaSurface) {
+	put(s, lanePart, 0, kindL, nil)
+	put(s, lanePart, 1, kindL, nil)
+	feed(s, kindL)
+	put(s, univPart, 0, kindU, nil)
+	put(s, univPart, 1, kindU, nil)
+	feed(s, kindU)
+}
+
 // dragAt is the tile of the i-th click: the west column top to bottom, then
 // the east.
 func dragAt(i int) harness.XY {
@@ -1366,6 +1401,17 @@ var schedule = []harness.Step{
 	{Tick: t0 + 156, Do: func() { auditAt("post-brdg", 12, 0) }},
 	{Tick: t0 + 402, Do: func() { rate("brdg-b", brdgChests...) }},
 
+	// (l) band (g) on a lane-keeping row and a universal row. Each click is 14
+	// ticks clear of the flush before it: an edit inside burstWindow (12) of a
+	// flush that did work opens a burst (settle.go), which compiles a settle
+	// later, after this band's sample.
+	{Tick: t0 + 170, Do: gKindSecond("lane", kindL, kindLTarget)},
+	{Tick: t0 + 174, Do: func() { sample("second-lane-1", kindLTarget, kindL-4, kindL+3, plate, belt, part) }},
+	{Tick: t0 + 176, Do: func() { auditAt("post-second-lane", 12, 0) }},
+	{Tick: t0 + 190, Do: gKindSecond("univ", kindU, kindUTarget)},
+	{Tick: t0 + 194, Do: func() { sample("second-univ-1", kindUTarget, kindU-4, kindU+3, plate, belt, part) }},
+	{Tick: t0 + 196, Do: func() { auditAt("post-second-univ", 12, 0) }},
+
 	// (e) The sixty-fifth belt, then the same gesture with nowhere to put it back.
 	{Tick: t0 + 200, Do: func() { rate("lim-a", limChest) }},
 	{Tick: t0 + 210, Do: gLimAdd},
@@ -1546,6 +1592,7 @@ func onInit() {
 	buildCurve(s)
 	buildUrot(s)
 	buildDrag(s)
+	buildKinds(s)
 
 	// `--create` never reaches a tick, and this suite has no `--create` -- but the
 	// fixture's own first tick is the benchmark's, so without a marker here every

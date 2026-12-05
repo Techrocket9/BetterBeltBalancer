@@ -74,6 +74,8 @@ import (
 const (
 	msgOverLimit      = "bbb.over-port-limit"
 	msgOverLimitStand = "bbb.over-port-limit-unconnected"
+	msgOverUniv       = "bbb.over-universal-limit"
+	msgOverUnivStand  = "bbb.over-universal-limit-unconnected"
 	soundCannotBuild  = "utility/cannot_build"
 )
 
@@ -217,8 +219,11 @@ func forgetBuildNotes() { buildNotes = buildNotes[:0] }
 // every single-sided cluster in the world. Build keeps its `!fits` branch as an
 // unreachable backstop, and reaching it is an `error:` because the two have
 // disagreed.
-func overLimitShape(edges []plan.Edge) (plan.Ports, bool) {
-	pt, fits := plan.ShapeEdges(edges)
+//
+// `group` is the cluster's (cluster.go): a universal part's bound is
+// plan.UniversalMaxSide a side and not the port cap, and it reads no flag.
+func overLimitShape(edges []plan.Edge, group uint32) (plan.Ports, bool) {
+	pt, fits := plan.ShapeEdgesKind(edges, planKind(group))
 	return pt, !fits
 }
 
@@ -348,9 +353,21 @@ func logRefusalFound(found int) {
 // have -- and `test/run.sh` fails a run on one. A player asking for a balancer
 // bigger than the mod builds is an expected condition with a defined outcome,
 // and the edge suite asserts this very line.
-func logRefusedOverLimit(root uint32, pt plan.Ports, found int) {
+func logRefusedOverLimit(root uint32, pt plan.Ports, found int, force uint32) {
 	logAlertStart("cluster ")
 	logU(root)
+	if isUniv(force) {
+		logS(" is universal with ")
+		logU(uint32(pt.N))
+		logS(" inputs and ")
+		logU(uint32(pt.M))
+		logS(" outputs, over its limit of ")
+		logU(plan.UniversalMaxSide)
+		logS(" a side; refused")
+		logRefusalFound(found)
+		logEnd()
+		return
+	}
 	logS(" would need ")
 	logU(uint32(pt.P))
 	logS(" ports for ")
@@ -430,8 +447,12 @@ func refuseAdmit(root uint32, fp uint64) int {
 // Among the priority bounds refusePriority picks, and there a priority INPUT
 // wins over a size, because taking the flag off is the fix in either case and it
 // is the flag the player last touched.
+//
+// A UNIVERSAL BALANCER HAS ONE BOUND, its 32 belts a side, and it is said
+// whatever else is true: the port cap is further out, and the part has no
+// priority to be refused.
 func refuseShape(root uint32, fp uint64, pt plan.Ports, tiles []key, force uint32) {
-	if pt.P > plan.MaxPorts {
+	if pt.P > plan.MaxPorts || isUniv(force) {
 		refuseOverLimit(root, fp, pt, tiles, force)
 		return
 	}
@@ -457,11 +478,16 @@ func refuseOverLimit(root uint32, fp uint64, pt plan.Ports, tiles []key, force u
 	case refuseSilent:
 		return
 	case refuseLogOnly:
-		logRefusedOverLimit(root, pt, found)
+		logRefusedOverLimit(root, pt, found, force)
 		return
 	}
-	logRefusedOverLimit(root, pt, found)
-	limMsg[1].Number = float64(plan.MaxPorts)
+	logRefusedOverLimit(root, pt, found, force)
+	key, stand, limit, why := msgOverLimit, msgOverLimitStand, plan.MaxPorts, "over the port limit"
+	if isUniv(force) {
+		key, stand, limit, why = msgOverUniv, msgOverUnivStand, plan.UniversalMaxSide,
+			"over the universal part's limit"
+	}
+	limMsg[1].Number = float64(limit)
 	// The number the PLAYER sees is the belt count on the machine's bigger
 	// side, never pt.P: a player placed one belt and has no window into the
 	// compiler, so "would need 128 ports" for a 65th belt read as gibberish in
@@ -472,8 +498,7 @@ func refuseOverLimit(root uint32, fp uint64, pt plan.Ports, tiles []key, force u
 		side = pt.M
 	}
 	limMsg[2].Number = float64(side)
-	tellRefusal(root, tiles, force, msgOverLimit, msgOverLimitStand, 2,
-		"over the port limit")
+	tellRefusal(root, tiles, force, key, stand, 2, why)
 }
 
 // limBuf is everything a message needs, package level so that telling a player
@@ -795,6 +820,9 @@ var (
 	// pass's to cancel.
 	limCands     []uint32
 	limCandMerge []bool
+
+	// forceMerging is set while onForcesMerged runs (lifecycle.go).
+	forceMerging bool
 )
 
 // spareOverLimitMerges decides, before any teardown runs, which of them belong
@@ -894,6 +922,8 @@ func overLimitMerge(r uint32, bridged bool) bool {
 	//
 	// Eight parts carry at most thirty-two edges and cannot reach it, so the
 	// mar suite's five-part merge leg stays off this path exactly as it did.
+	// Nor can they reach a universal balancer's bound, plan.UniversalMaxSide
+	// a side, which is the same thirty-two.
 	// What a cluster of nine or more now pays is one classification it was
 	// already going to pay a moment later in compile().
 	//
@@ -917,8 +947,13 @@ func overLimitMerge(r uint32, bridged bool) bool {
 	// "the predecessors were valid single-edge" is not true of it and the full
 	// classification is the only exact answer. `stranded` is empty in every save
 	// that has never refused a merge, so the test costs a length check.
+	//
+	// AND IT IS A THEOREM ABOUT PLACING A PART. A force merge places none:
+	// another force's belts pointing into a part become edges of it, on tiles
+	// that were already there, and `bridgingTilesOverloaded` looks only at the
+	// parts placed this tick. During one the classification is asked.
 	sedge := !multiEdgeAllowed()
-	if sedge && bridged && len(stranded) == 0 {
+	if sedge && bridged && len(stranded) == 0 && !forceMerging {
 		if bridgingTilesOverloaded(r) {
 			return true
 		}
@@ -939,7 +974,7 @@ func overLimitMerge(r uint32, bridged bool) bool {
 	if bigEnough {
 		// `overLimitShape` is `plan.ShapeEdges` negated, so this is all three
 		// shape bounds and not only the cap.
-		if _, over := overLimitShape(edges); over {
+		if _, over := overLimitShape(edges, pforce[r]); over {
 			return true
 		}
 	}
@@ -1016,16 +1051,34 @@ func addStranded(d uint32) {
 //	its fingerprint is the one its netInfo never stopped holding, so compile()
 //	SKIPS it. Measured: the un-merge costs nothing, and the half that was never
 //	the merged root is not looked at twice.
+//
+//	ONE NETWORK, KEYED BY ANOTHER NODE, THAT AN UPGRADE KEPT -- the same split
+//	after a mod upgrade. The rebuild keys a kept network under the smallest node
+//	carrying one of its interfaces (lifecycle.go, keepStranded), which is not
+//	the half's root when an edgeless part of the half has a smaller id. Queued
+//	dead it would open an unowned pool, and every root without a network whose
+//	box reached it would share what it held: the other half's, when the
+//	halves interleave. It is given to `r` instead, and `r`'s compile tears it
+//	down as its OWN, into a pool nothing else may claim. Only an entry the
+//	rebuild wrote (fingerprint 0) is moved; a network the live guest stranded
+//	takes the path it always has.
 func reclaimStranded(r uint32) {
 	if len(stranded) == 0 {
 		return
 	}
 	others := strandedNets(r)
+	_, own := nets[r]
+	lone := others == 1 && !own
 	n := 0
 	for i := range stranded {
 		s := stranded[i]
 		if int(s) < len(alive) && alive[s] && find(s) == r {
 			if s != r || others != 0 {
+				if ni, has := nets[s]; lone && s != r && has && ni.fp == 0 {
+					delete(nets, s)
+					nets[r] = ni
+					continue
+				}
 				markDead(s)
 			}
 			continue
@@ -1189,10 +1242,13 @@ func revertOne(n buildNote, why string) {
 		// nothing else. THE FORCE IS SET HERE rather than inherited from the
 		// classification pass: that pass ran during the drain and left
 		// `forceFilter` naming whichever cluster it happened to finish on, which
-		// is not necessarily this note's.
+		// is not necessarily this note's. `realForce`, because the note's force
+		// is the cluster's GROUP, which carries the kind bit of a lane-keeping
+		// or universal part; unmasked, the search found nothing and the belt
+		// was never handed back (curs band (l), red before this line).
 		searchPos.X = limPartPos.X
 		searchPos.Y = limPartPos.Y
-		forceFilter = fkapi.OfNumber(float64(n.force))
+		forceFilter = fkapi.OfNumber(float64(realForce(n.force)))
 		ents, err := surf.FindEntitiesFiltered(findByPos)
 		if err != nil || len(ents) == 0 {
 			return

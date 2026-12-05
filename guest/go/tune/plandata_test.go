@@ -113,8 +113,8 @@ func TestTheDataPlanIsTheseExtendsAndNothingElse(t *testing.T) {
 // stage, written down rather than measured off the plan for the reason every
 // expectation in this file is transcribed.
 //
-// Six: each part's item and recipe, and each part's technology.
-const dataPrototypeCount = 6
+// Nine: each of the three parts' item, recipe and technology.
+const dataPrototypeCount = 9
 
 // TestTheItemIsTheOneThatShipped is the transcription, field by field.
 //
@@ -228,6 +228,93 @@ func TestTheLaneResearchCostsWhatTheBalancerResearchCostsAfterIt(t *testing.T) {
 		for _, line := range logs {
 			if strings.Contains(line, LaneTechName) {
 				t.Errorf("%s: the lane research logged a line of its own about a cost "+
+					"it did not compute: %s", what, line)
+			}
+		}
+	}
+}
+
+// TestTheUniversalPartsItemIsTheOrdinaryOnesUnderItsOwnName is the universal
+// part's item, the lane-keeping part's way.
+func TestTheUniversalPartsItemIsTheOrdinaryOnesUnderItsOwnName(t *testing.T) {
+	protos, _ := extendsOf(t, dataOps(t, everythingWorld()))
+	got := protoOf(t, protos, "item", UniversalPartName)
+
+	checkStr(t, UniversalPartName, got, "type", "item")
+	checkStr(t, UniversalPartName, got, "name", "bbb-universal-balancer-part")
+	checkStr(t, UniversalPartName, got, "icon",
+		"__better-belt-balancer__/graphics/icons/universal-balancer-part.png")
+	checkNum(t, UniversalPartName, got, "icon_size", 64)
+	checkNum(t, UniversalPartName, got, "stack_size", 50)
+	checkStr(t, UniversalPartName, got, "subgroup", "belt")
+	checkStr(t, UniversalPartName, got, "order", "c[splitter]-z[bbb-universal-balancer]")
+	checkStr(t, UniversalPartName, got, "place_result", "bbb-universal-balancer-part")
+	checkOnly(t, UniversalPartName, got,
+		"type", "name", "icon", "icon_size", "stack_size", "subgroup",
+		"order", "place_result")
+}
+
+// TestTheUniversalPartCostsThreeOrdinaryParts under every recipe preset and
+// under a recipe the player wrote, for the lane-keeping part's reason.
+func TestTheUniversalPartCostsThreeOrdinaryParts(t *testing.T) {
+	worlds := []fixtureWorld{everythingWorld()}
+	for _, option := range RecipeOptions() {
+		worlds = append(worlds, everythingWorld().withStartup(SettingRecipeCost, option))
+	}
+	worlds = append(worlds,
+		everythingWorld().withStartup(SettingRecipeIngredients, "3 iron-plate"))
+	for _, w := range worlds {
+		protos, _ := extendsOf(t, dataOps(t, w))
+		got := protoOf(t, protos, "recipe", UniversalPartName)
+		checkStr(t, "the universal recipe", got, "type", "recipe")
+		checkStr(t, "the universal recipe", got, "name", "bbb-universal-balancer-part")
+		checkBool(t, "the universal recipe", got, "enabled", false)
+		checkNum(t, "the universal recipe", got, "energy_required", 1)
+		checkStr(t, "the universal recipe", got, "order", "c[splitter]-z[bbb-universal-balancer]")
+		checkResults(t, got, "bbb-universal-balancer-part", 1)
+		checkIngredients(t, "the universal recipe", got,
+			[]ingredientPair{{"bbb-balancer-part", 3}})
+		checkOnly(t, "the universal recipe", got,
+			"type", "name", "enabled", "energy_required", "ingredients", "results", "order")
+	}
+}
+
+// TestTheUniversalResearchCostsWhatTheBalancerResearchCostsAfterIt is
+// TestTheLaneResearchCostsWhatTheBalancerResearchCostsAfterIt for the
+// universal part's research, over the same worlds.
+func TestTheUniversalResearchCostsWhatTheBalancerResearchCostsAfterIt(t *testing.T) {
+	worlds := map[string]fixtureWorld{"the default": everythingWorld()}
+	for _, option := range TechOptions() {
+		worlds["tier "+option] = everythingWorld().withStartup(SettingTechCost, option)
+	}
+	worlds["a typed count"] = everythingWorld().withNumberStartup(SettingTechCount, 50)
+	worlds["the fallback"] = everythingWorld().withTechs()
+	worlds["a packless fallback"] = everythingWorld().withTechs().withTools()
+	names := make([]string, 0, len(worlds))
+	for name := range worlds {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, what := range names {
+		protos, logs := extendsOf(t, dataOps(t, worlds[what]))
+		ours := protoOf(t, protos, "technology", TechName)
+		univ := protoOf(t, protos, "technology", UniversalTechName)
+		if !reflect.DeepEqual(univ["unit"], ours["unit"]) {
+			t.Errorf("%s: the universal research charges %s and the balancer research %s",
+				what, showValue(univ["unit"]), showValue(ours["unit"]))
+		}
+		if !reflect.DeepEqual(univ["max_level"], ours["max_level"]) {
+			t.Errorf("%s: the universal research's max_level is %s and the balancer research's %s",
+				what, showValue(univ["max_level"]), showValue(ours["max_level"]))
+		}
+		checkPrereqs(t, what, univ, TechName)
+		checkEffects(t, univ, UniversalPartName)
+		checkStr(t, what, univ, "icon",
+			"__better-belt-balancer__/graphics/icons/universal-balancer-part.png")
+		checkStr(t, what, univ, "order", "a-b-bbd")
+		for _, line := range logs {
+			if strings.Contains(line, UniversalTechName) {
+				t.Errorf("%s: the universal research logged a line of its own about a cost "+
 					"it did not compute: %s", what, line)
 			}
 		}

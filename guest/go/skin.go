@@ -243,7 +243,11 @@ func recoverPriority(f uint32) {
 		// picture and its `pvar` back before leaving (priority.go). Clearing it
 		// on a variation that disagreed would let the engine's own copy of a
 		// picture overrule what this guest was just told.
-		if skin.IsPriority(skinRead[i].V) {
+		//
+		// NEVER ON A UNIVERSAL PART, which has no priority (priority.go). A
+		// badged cell on one is a picture nobody here drew, and the write below
+		// puts the unbadged one over it.
+		if skin.IsPriority(skinRead[i].V) && !isUniv(f) {
 			pprio[skinNode[i]] = 1
 			skinWant[i] = skin.Variation(maskAt(skinTile[i], f), true)
 		}

@@ -66,7 +66,7 @@ var (
 	csize  []uint32 // cluster size, meaningful only at a root
 	ppos   []key    // where this node's part is
 	// pforce is which force built the part, WITH laneBit SET FOR A
-	// LANE-KEEPING PART. Parts of two forces never merge, and folding the kind
+	// LANE-KEEPING PART AND univBit FOR A UNIVERSAL ONE. Parts of two forces never merge, and folding the kind
 	// into the same word is what keeps the two kinds apart everywhere at once:
 	// every "same force" test in this guest -- the merge, the split, the flood,
 	// the sprite mask, the settings paste, the carry claim, the miner's pocket
@@ -133,27 +133,67 @@ func init() { initRegistry() }
 //
 // IT FAILS CLOSED, which is why it is a bit in the force word and not a slice
 // of its own. A comparison somebody forgets to extend still keeps the two kinds
-// apart, because the words differ; a value somebody forgets to mask on its way
-// to the host is a force index the engine refuses, loudly, rather than a lane
-// part quietly joining an ordinary balancer. The host boundary is five places
-// and each of them says realForce: createArgs, backArgs, the two edge-query
-// force filters, and forceOfCluster's compare. agents/features/lane-part.md.
+// apart, because the words differ. A value somebody forgets to mask on its way
+// to the host is NOT loud: it is a force no entity has, so a search by it finds
+// nothing, and the caller that took "nothing" for an answer goes quiet. That
+// was revertOne's force filter until 2026-12-04, and a refused belt beside a
+// lane-keeping or universal part was never handed back (the curs suite's band
+// (l)). The host boundary is seven places and each of them says realForce:
+// createArgs, backArgs, the two edge-query force filters, revertOne's force
+// filter, forceOfCluster's compare and the keybind's force compare in
+// priority.go. agents/features/lane-part.md.
 const laneBit uint32 = 1 << 31
+
+// univBit marks a UNIVERSAL part's group, laneBit's way and for laneBit's
+// reasons: the next bit down, never a real force index either, never set
+// beside laneBit. agents/features/universal-part.md.
+const univBit uint32 = 1 << 30
+
+// kindBits are every bit of a group that is a kind and not a force.
+const kindBits = laneBit | univBit
 
 // realForce is the force index a group stands for, which is what the host is
 // given.
-func realForce(g uint32) uint32 { return g &^ laneBit }
+func realForce(g uint32) uint32 { return g &^ kindBits }
 
 // isLane says whether a group is the lane-keeping part's.
 func isLane(g uint32) bool { return g&laneBit != 0 }
 
+// isUniv says whether a group is the universal part's.
+func isUniv(g uint32) bool { return g&univBit != 0 }
+
 // partNameOf is the prototype a group's parts are, for the lookups that find a
 // part in the world by name.
 func partNameOf(g uint32) string {
-	if isLane(g) {
+	switch {
+	case isLane(g):
 		return LanePartName
+	case isUniv(g):
+		return UniversalPartName
 	}
 	return PartName
+}
+
+// partKinds is every part prototype and the bit its group carries, for the
+// world scans and the force merge, which visit every kind in this order.
+var partKinds = [...]struct {
+	name string
+	bit  uint32
+}{
+	{PartName, 0},
+	{LanePartName, laneBit},
+	{UniversalPartName, univBit},
+}
+
+// kindBitOf is the bit a part of prototype `name` carries in its group, and
+// whether `name` is a part at all.
+func kindBitOf(name string) (uint32, bool) {
+	for i := range partKinds {
+		if partKinds[i].name == name {
+			return partKinds[i].bit, true
+		}
+	}
+	return 0, false
 }
 
 // initRegistry puts the registry back to empty.

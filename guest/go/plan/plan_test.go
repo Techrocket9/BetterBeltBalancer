@@ -637,6 +637,9 @@ func TestPlanFitsItsSlot(t *testing.T) {
 // extentOf is the box a shape's network occupies, whichever construction
 // Build lays for it.
 func extentOf(pt Ports) (w, h int) {
+	if pt.Univ {
+		return univExtent(pt)
+	}
 	if pt.QOut > 0 || spreads(pt) {
 		return prioExtent(pt)
 	}

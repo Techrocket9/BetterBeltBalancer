@@ -395,6 +395,26 @@ func Plan() *fkrecipes.Lib {
 		Ingredients: []fkrecipes.Ingredient{fkrecipes.IngredientOf(part, 2)},
 	})
 
+	// THE UNIVERSAL PART: a third machine whose outputs stay even when some
+	// are blocked or slow and whose inputs are drawn evenly when some are idle,
+	// at a cost in entities, items held and recirculation. It never joins the
+	// other two. Three ordinary parts, for the lane-keeping part's reason:
+	// the ordinary part as the ingredient keeps the ratio under every recipe.
+	// agents/features/universal-part.md is the feature.
+	univPart := lib.LegacyItem(UniversalPartName, fkrecipes.ItemSpec{
+		Icon:        UniversalPartIcon,
+		IconSize:    64,
+		StackSize:   50,
+		Subgroup:    "belt",
+		Order:       UniversalPartOrder,
+		PlaceResult: UniversalPartName,
+	})
+	univRecipe := lib.LegacyRecipe(univPart, UniversalPartName, fkrecipes.RecipeSpec{
+		CraftTime:   1,
+		Order:       UniversalPartOrder,
+		Ingredients: []fkrecipes.Ingredient{fkrecipes.IngredientOf(part, 3)},
+	})
+
 	// THE TECHNOLOGY, whose cost the player chooses.
 	//
 	// `CostBy` copies the chosen source's whole unit VERBATIM and makes that
@@ -550,6 +570,16 @@ func Plan() *fkrecipes.Lib {
 		CostOfTech: balancerTech,
 	})
 
+	// THE UNIVERSAL PART'S RESEARCH, the lane-keeping research's way: after
+	// this one and at its cost. `univ_tech_wrong` in test/check-datastage.py.
+	lib.LegacyTechnology(UniversalTechName, fkrecipes.TechSpec{
+		Icon:       UniversalPartIcon,
+		IconSize:   64,
+		Order:      UniversalTechOrder,
+		Unlocks:    []fkrecipes.RecipeRef{univRecipe},
+		CostOfTech: balancerTech,
+	})
+
 	return lib
 }
 
@@ -680,6 +710,23 @@ const (
 
 	// LaneTechOrder sorts it straight after [TechOrder].
 	LaneTechOrder = "a-b-bbc"
+
+	// UniversalPartName is the universal part's item, recipe and entity.
+	UniversalPartName = "bbb-universal-balancer-part"
+
+	// UniversalPartIcon is the universal part's icon: the ordinary icon with
+	// its highlight red rather than blue (`make graphics-universal`).
+	UniversalPartIcon = "__better-belt-balancer__/graphics/icons/universal-balancer-part.png"
+
+	// UniversalPartOrder puts the universal part after the lane-keeping one.
+	UniversalPartOrder = "c[splitter]-z[bbb-universal-balancer]"
+
+	// UniversalTechName unlocks the universal part's recipe: [TechName]'s
+	// cost, with [TechName] its only prerequisite.
+	UniversalTechName = "bbb-universal-balancer"
+
+	// UniversalTechOrder sorts it after [LaneTechOrder].
+	UniversalTechOrder = "a-b-bbd"
 
 	// PartIcon is the icon every player-facing prototype of this mod uses. A
 	// stale path here is a defect only the GRAPHICAL client sees -- headless

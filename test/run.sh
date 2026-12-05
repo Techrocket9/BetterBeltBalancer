@@ -33,6 +33,13 @@
 #         beside an ordinary one stays a separate balancer, and the benchmark
 #         phase loads as an upgrade so the rebuild sweeps an orphaned
 #         lane-keeping network
+#   univ  THE UNIVERSAL PART. Universal balancers beside ordinary controls,
+#         fed and drained by the observer every tick so that what every input
+#         gives and every output takes is counted exactly: a blocked output at
+#         partial load, an idle input, a slow output, more inputs than outputs,
+#         a jammed network turned into a smaller one, the kinds kept apart, the
+#         priority and 32-a-side refusals, a force merge. The benchmark phase
+#         loads as an upgrade so the rebuild adopts the universal networks
 #   mig   ADOPTING A BELT BALANCER 2 OR 3 SAVE. The only suite whose two phases
 #         run under DIFFERENT MOD SETS: a mod is installed or uninstalled between
 #         `--create` and `--benchmark`. Seven legs and two name probes, covering
@@ -281,7 +288,7 @@ MOD_SERIES="$(sed -n 's/.*"factorio_version": *"\([^"]*\)".*/\1/p' "$MOD_DIR/inf
 #   INTERACTIVE checklist stages. It runs here because a rig that stopped
 #   landing, or one this mod refuses, costs a human a session to discover and
 #   costs this a single `--create` to catch.
-SUITES="${*:-m1 sedge mig21 flip m2 m3 mar upg curv prio edge mix plat qual lane mig iact curs}"
+SUITES="${*:-m1 sedge mig21 flip m2 m3 mar upg curv prio edge mix plat qual lane univ mig iact curs}"
 
 # A private write-data directory, so a concurrent Factorio cannot take the lock
 # out from under us.
@@ -1264,6 +1271,18 @@ for suite in $SUITES; do
       unset BETWEEN
       python3 "$ROOT/test/assert-lane.py" "$TMP/lane/create.log" "$TMP/lane/run.log"
       ;;
+    univ)
+      # THE UNIVERSAL PART. The observer feeds and drains every port itself,
+      # every tick, and reports what each one moved per 600 ticks. The
+      # benchmark phase loads the save as an UPGRADE, so the rebuild-from-world
+      # has to find the universal parts and adopt their networks. See
+      # agents/features/universal-part.md.
+      echo "=== univ: the universal part stays even where the ordinary one does not ==="
+      stage "$TMP/univ" bbb-univ-test
+      BETWEEN=bump_build run "$TMP/univ" "${BBB_UNIV_TICKS:-4810}"
+      unset BETWEEN
+      python3 "$ROOT/test/assert-univ.py" "$TMP/univ/create.log" "$TMP/univ/run.log"
+      ;;
     sedge)
       # FACTORIO 2.1'S RULE: ONE BELT PER BALANCER PART. Every edge is an
       # interface linked belt standing on the cluster's own tile, and 2.1 closed
@@ -1380,7 +1399,7 @@ for suite in $SUITES; do
       python3 "$ROOT/test/assert-interactive.py" "$TMP/iact/create.log"
       ;;
     *)
-      echo "unknown suite: $suite (expected m1, m2, m3, upg, plat, mar, edge, mix, mig, qual, lane, sedge, mig21, flip or iact)" >&2
+      echo "unknown suite: $suite (expected m1, m2, m3, upg, plat, mar, edge, mix, mig, qual, lane, univ, sedge, mig21, flip or iact)" >&2
       exit 1
       ;;
   esac

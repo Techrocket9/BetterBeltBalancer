@@ -45,7 +45,8 @@ AUDIT = re.compile(
     r"\[BBB\] audit clusters=(\d+) parts=(\d+) nets=(\d+) drift=(\d+) "
     r"unbuilt=(\d+) refused=(\d+)"
 )
-OVERLIMIT = re.compile(r"\[BBB\] alert: cluster (\d+) would need (\d+) ports")
+OVERLIMIT = re.compile(r"\[BBB\] alert: cluster (\d+) (?:would need (\d+) ports"
+                       r"|is universal with \d+ inputs)")
 MULTIEDGE = re.compile(
     r"\[BBB\] alert: cluster (\d+) has (\d+) parts? carrying more than one belt"
 )
@@ -67,6 +68,9 @@ SPILLED = re.compile(r"\[BBB\] spilled (\d+) items beside cluster (\d+)")
 #   lane          four 1 -> 2 over a 2x2 each (the ordinary control and three
 #                 of lane-keeping parts, one of them jammed) and two 1 -> 1 over
 #                 two parts each (one of each kind)
+#   universal     two 4 -> 4 over a 2x4 each (ordinary and universal), two
+#                 1 -> 1 over two parts each (one of each kind), and a universal
+#                 32 -> 1 over a column of thirty-four parts
 SHAPES = sorted([
     (4, 4, 4),    # A, pocket
     (2, 2, 2),    # B, the belt at the edge
@@ -86,8 +90,13 @@ SHAPES = sorted([
     (1, 1, 1),    # L, lane-keeping 1 -> 1 beside the free tiles
     (1, 1, 1),    # L, ordinary 1 -> 1 for the fast replace
     (1, 2, 2),    # L, lane-keeping 1 -> 2, jammed
+    (4, 4, 4),    # U, ordinary 4 -> 4, third output blocked
+    (4, 4, 4),    # U, universal 4 -> 4, third output blocked
+    (1, 1, 1),    # U, universal 1 -> 1 beside the free tiles
+    (1, 1, 1),    # U, ordinary 1 -> 1 for the fast replace
+    (32, 1, 32),  # U, universal 32 -> 1 for the 33rd belt
 ])
-PARTS = 248
+PARTS = 302
 CLUSTERS = len(SHAPES)
 
 

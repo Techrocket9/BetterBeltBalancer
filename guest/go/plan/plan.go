@@ -293,6 +293,171 @@ func spreads(pt Ports) bool {
 	return w <= SlotWidth && h <= SlotHeight
 }
 
+// ---------------------------------------------------------------------------
+// The universal network
+//
+// THE PLAIN NETWORK IS EVEN ONLY WHILE EVERY OUTPUT TAKES WHAT IT IS GIVEN. With
+// partial input and an output that is blocked or slow, the outputs nearest it
+// in the tree take its share: a 4x4 fed one belt with one output blocked
+// delivers 1/4, 1/4 and 1/2. The mirror holds on the input side, where an idle
+// input's first-stage partner is drawn twice as hard as the rest once the
+// outputs are the bottleneck (a 4->2 with one input idle draws 30, 30 and 60).
+// No arrangement of splitters without a loop changes either, so the universal
+// part's network sends what an output does not take back round.
+//
+// EVERY OUTPUT IS A PRIORITY SPLITTER OVER TWO LINES of one butterfly, its
+// priority on the real output and its other side a RETURN that re-enters the
+// butterfly on a row of its own. What a blocked or slow output does not take
+// is split again over every line, so it reaches the open outputs in equal
+// shares; what an idle input does not offer is made up by the returns, which
+// every input shares a first-stage splitter with (univRow), so every input is
+// pulled alike.
+//
+// THE BUTTERFLY IS L = 2 * NextPow2(max(N, M)) LINES, twice the plain one, and
+// that is what makes it independent of the hidden belt speed: each line carries
+// at most half a belt, so a return always has room on a line of its own and
+// nothing merges, side-loads or leans on the hidden belts outrunning the real
+// ones. The shared-line prototype that did lean on it (hidden at twice the
+// fastest belt, one butterfly of P lines) lost half of a 90/s belt's throughput
+// and mixed lanes; this one measured exact with hidden and real belts at the
+// same speed, at 120 and at 240 items/s (agents/features/universal-part.md).
+//
+// MORE INPUTS THAN OUTPUTS IS THE N->N NETWORK WITH N-M OUTPUTS BLOCKED FOR
+// GOOD: their splitters have no real side, so all of it returns. A blocked
+// output is the case the network exists to be exact about, and it keeps every
+// line's entry row: N inputs, N returns and L-2N spare lines are exactly L.
+// The two alternatives measured worse. The priority construction's
+// concentrating head in front of an M-input tier was exact at the outputs and
+// drew idle-input shapes unevenly (40 of 68 random N > M rigs); laying the tier
+// over twice the inputs with the spares that had no row dead-ended was uneven
+// at the outputs, which is pacak's report again.
+//
+// IT FITS EVERY SHAPE UP TO UniversalMaxSide A SIDE AND NO FURTHER: 64 lines are
+// 64 rows and 20 columns, and 128 do not fit a slot at all. limit.go refuses
+// the belt that would take a universal balancer past it. One or two lines a
+// side is one splitter, already exact, and is built plain.
+//
+// WHAT IT COSTS is 0.87 to 2.03 times the ordinary part's entities
+// (TestUniversalEntityCount), about twice the items standing in it, and time:
+// what a blocked output does not take goes round again, so a balancer with most
+// of its outputs blocked takes longer to reach its rate and to drain. Every
+// growing edit still has the delay-line rows, 55% of them at the worst: an
+// input of a 17-input balancer turned into an output, which takes the network
+// from 64 lines to 32 (TestUniversalDelayLinesHoldEveryGrowingEdit).
+// ---------------------------------------------------------------------------
+
+// Kind is which family of network a cluster is built as.
+type Kind uint8
+
+const (
+	// KindPlain is the ordinary and lane-keeping parts': the plain butterfly,
+	// or the priority construction for a flagged or N > M shape.
+	KindPlain Kind = iota
+	// KindUniversal is the universal part's: the network above. It reads no
+	// priority flag.
+	KindUniversal
+)
+
+// UniversalMaxSide is the most belts a universal balancer has on either side.
+const UniversalMaxSide = 32
+
+// univLines is the universal butterfly's line count for a shape.
+func univLines(pt Ports) int { return 2 * pt.P }
+
+// univExtent is the box the universal network occupies: the butterfly block
+// and one more column for the output splitters.
+func univExtent(pt Ports) (w, h int) {
+	l := univLines(pt)
+	return Width(l) + 1, l
+}
+
+// univRow is the tier row of entry k, where entries [0, nin) are the inputs
+// and the rest are returns and then spare lines. Input k sits on row 2k and
+// the first nin returns on the odd rows between, so that every input shares
+// its first-stage splitter with a return and none with another input or an
+// empty row. Backed up, every first-stage splitter is pulled alike, so an
+// input that faces the same competitor as every other is drawn the same.
+func univRow(k, nin int) int {
+	if k < nin {
+		return 2 * k
+	}
+	k -= nin
+	if k < nin {
+		return 2*k + 1
+	}
+	return 2*nin + (k - nin)
+}
+
+// buildUniv lays the universal network at (ox, oy).
+//
+//	col 0, 1      per entry row: recv and lane splitter. Inputs, then a
+//	              return per output splitter, then a spare line per butterfly
+//	              line no output splitter takes, in univRow's order.
+//	then          the butterfly over L lines, once.
+//	last 2 cols   per output splitter j, rows 2j and 2j+1: the splitter, its
+//	              real send on row 2j and its return on row 2j+1. A blocked
+//	              output (j >= M) has no real send and its priority on the
+//	              return, so its dead side only ever holds what a backed-up
+//	              return leaves there. Rows past the last splitter send
+//	              straight to their spare entry.
+func buildUniv(ops []Op, edges []Edge, pt Ports, ox, oy int32) ([]Op, Ports, bool) {
+	fx := float64(ox) + 0.5
+	fy := float64(oy) + 0.5
+	l := univLines(pt)
+	n, m := pt.N, pt.M
+	mv := m
+	if n > mv {
+		mv = n
+	}
+	used := n + l - mv
+	for k := 0; k < used; k++ {
+		r := univRow(k, n)
+		ops = append(ops, Op{Proto: ProtoLinkedBelt, X: fx + colRecv, Y: fy + float64(r),
+			Dir: East, Link: LinkOutput, Pair: -1})
+		recvOp[k] = int32(len(ops) - 1)
+		ops = append(ops, Op{Proto: ProtoLaneSplitter, X: fx + colLaneSplit, Y: fy + float64(r),
+			Dir: East, Pair: -1})
+	}
+	ops, col := stagesAt(ops, l, colFirstStage, ox, oy, PrioNone)
+	for j := 0; j < mv; j++ {
+		sy := float64(oy+int32(2*j)) + 1.0
+		if j >= m {
+			ops = append(ops, Op{Proto: ProtoSplitter, X: fx + float64(col), Y: sy,
+				Dir: East, Pair: -1, OutPrio: PrioRight})
+			ops = append(ops, Op{Proto: ProtoLinkedBelt, X: fx + float64(col+1), Y: fy + float64(2*j+1),
+				Dir: East, Link: LinkInput, Pair: recvOp[n+j]})
+			continue
+		}
+		ops = append(ops, Op{Proto: ProtoSplitter, X: fx + float64(col), Y: sy,
+			Dir: East, Pair: -1, OutPrio: PrioLeft})
+		ops = append(ops, Op{Proto: ProtoLinkedBelt, X: fx + float64(col+1), Y: fy + float64(2*j),
+			Dir: East, Link: LinkInput, Pair: -1})
+		sendOp[j] = int32(len(ops) - 1)
+		ops = append(ops, Op{Proto: ProtoLinkedBelt, X: fx + float64(col+1), Y: fy + float64(2*j+1),
+			Dir: East, Link: LinkInput, Pair: recvOp[n+j]})
+	}
+	for i := 0; i < l-2*mv; i++ {
+		ops = append(ops, Op{Proto: ProtoLinkedBelt, X: fx + float64(col), Y: fy + float64(2*mv+i),
+			Dir: East, Link: LinkInput, Pair: recvOp[n+mv+i]})
+	}
+
+	nin, nout := 0, 0
+	for _, e := range edges {
+		if e.Out {
+			ops = append(ops, Op{Proto: ProtoLinkedBelt, X: float64(e.TileX) + 0.5,
+				Y: float64(e.TileY) + 0.5, Dir: e.Dir, Link: LinkOutput, Visible: true, Pair: -1})
+			ops[sendOp[nout]].Pair = int32(len(ops) - 1)
+			nout++
+			continue
+		}
+		ops = append(ops, Op{Proto: ProtoLinkedBelt, X: float64(e.TileX) + 0.5,
+			Y: float64(e.TileY) + 0.5, Dir: e.Dir, Link: LinkInput, Visible: true,
+			Pair: recvOp[nin]})
+		nin++
+	}
+	return ops, pt, true
+}
+
 // plainWidth is how many tile columns the plain network over p lines occupies.
 func plainWidth(p int) int {
 	if twice(p) {
@@ -331,6 +496,9 @@ type Ports struct {
 	// QIn and QOut count the Prio inputs and outputs among N and M. Both zero
 	// is the plain butterfly.
 	QIn, QOut int
+	// Univ is the universal network (KindUniversal with three lines or more a
+	// side), and what DelayRoom reads to find the rows it leaves free.
+	Univ bool
 }
 
 // SlotWidth and SlotHeight are the hidden-surface slot a network must fit in,
@@ -401,6 +569,33 @@ func ShapeEdges(edges []Edge) (pt Ports, fits bool) {
 	}
 	w, h := prioExtent(pt)
 	return pt, w <= SlotWidth && h <= SlotHeight
+}
+
+// ShapeEdgesKind is ShapeEdges for a network of either kind. A universal one
+// reads no priority flag, builds the universal network from three lines a side,
+// and fits up to UniversalMaxSide a side, every shape of which fits a slot
+// (TestEveryUniversalShapeFitsItsSlot).
+func ShapeEdgesKind(edges []Edge, k Kind) (pt Ports, fits bool) {
+	if k != KindUniversal {
+		return ShapeEdges(edges)
+	}
+	n, m := 0, 0
+	for i := range edges {
+		if edges[i].Out {
+			m++
+		} else {
+			n++
+		}
+	}
+	pt = Shape(n, m)
+	if pt.N == 0 || pt.M == 0 {
+		return pt, true
+	}
+	if n > UniversalMaxSide || m > UniversalMaxSide {
+		return pt, false
+	}
+	pt.Univ = pt.P >= 4
+	return pt, true
 }
 
 // PrioCollapses reports whether EVERY output edge carries a priority flag, and
@@ -611,8 +806,14 @@ func stagesAt(ops []Op, p, col int, ox, oy int32, outPrio int8) ([]Op, int) {
 // ok is false when the cluster is beyond MaxPorts; the caller must refuse the
 // compile rather than build a network that overruns its slot.
 func Build(dst []Op, edges []Edge, ox, oy int32) (ops []Op, pt Ports, ok bool) {
+	return BuildKind(dst, edges, ox, oy, KindPlain)
+}
+
+// BuildKind is Build for a network of either kind. ShapeEdgesKind is its test,
+// and the guest asks it first.
+func BuildKind(dst []Op, edges []Edge, ox, oy int32, k Kind) (ops []Op, pt Ports, ok bool) {
 	ops = dst[:0]
-	pt, fits := ShapeEdges(edges)
+	pt, fits := ShapeEdgesKind(edges, k)
 	if pt.N == 0 || pt.M == 0 {
 		// Nothing to balance: a cluster with no inputs or no outputs is a
 		// legitimate half-built state, not an error.
@@ -620,6 +821,9 @@ func Build(dst []Op, edges []Edge, ox, oy int32) (ops []Op, pt Ports, ok bool) {
 	}
 	if !fits {
 		return ops, pt, false
+	}
+	if pt.Univ {
+		return buildUniv(ops, edges, pt, ox, oy)
 	}
 	if pt.QOut > 0 || spreads(pt) {
 		return buildPrio(ops, edges, pt, ox, oy)
@@ -941,7 +1145,9 @@ func DelayRoom(pt Ports) int {
 		return 0
 	}
 	h := pt.P
-	if pt.QOut > 0 || spreads(pt) {
+	if pt.Univ {
+		_, h = univExtent(pt)
+	} else if pt.QOut > 0 || spreads(pt) {
 		_, h = prioExtent(pt)
 	}
 	if h >= SlotHeight {

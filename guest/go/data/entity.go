@@ -21,6 +21,7 @@ const (
 	partIcon         = tune.PartIcon
 	partVariants     = "__better-belt-balancer__/graphics/entity/balancer-part-variants.png"
 	lanePartVariants = "__better-belt-balancer__/graphics/entity/lane-balancer-part-variants.png"
+	univPartVariants = "__better-belt-balancer__/graphics/entity/universal-balancer-part-variants.png"
 )
 
 // entity defines the visible part: a 1x1 tile that clicks together with its
@@ -49,10 +50,15 @@ const (
 // is the ordinary one with its highlight green, cell for cell, so skin's
 // variation numbers mean the same picture on both.
 //
+// THE UNIVERSAL PART IS THE THIRD, the same way: the control guest compiles it
+// as plan.KindUniversal (agents/features/universal-part.md), and its sheet is
+// the ordinary one with its highlight red.
+//
 //go:noinline
 func entity() {
 	part(tune.PartName, partIcon, partVariants)
 	part(tune.LanePartName, tune.LanePartIcon, lanePartVariants)
+	part(tune.UniversalPartName, tune.UniversalPartIcon, univPartVariants)
 }
 
 //go:noinline

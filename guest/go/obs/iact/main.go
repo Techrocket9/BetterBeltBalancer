@@ -44,6 +44,7 @@ import (
 const (
 	part     = "bbb-balancer-part"
 	lanePart = "bbb-lane-balancer-part"
+	univPart = "bbb-universal-balancer-part"
 	belt     = "express-transport-belt"
 	loader   = protos.IactLoader
 )
@@ -60,10 +61,11 @@ var dirN, dirE, dirS, dirW uint32
 // around x = 20 and the demo scenes in a second column around x = 56, far
 // enough apart that no scene's belts are inside a gesture rig's neighbour gate.
 const (
-	x0, x1, y0, y1 = 8, 112, -34, 104
-	col            = 20 // the gesture column
-	dcol           = 56 // the demo column
-	lcol           = 92 // the lane-keeping part's column
+	x0, x1, y0, y1 = 8, 128, -34, 104
+	col            = 20  // the gesture column
+	dcol           = 56  // the demo column
+	lcol           = 92  // the lane-keeping part's column
+	ucol           = 114 // the universal part's column
 )
 
 // One tile along a cardinal direction.
@@ -460,6 +462,70 @@ func bandLane(s fkapi.LuaSurface) {
 	oneTwo(s, lanePart, 18, false) // Lg: a jammed machine, recompiled and mined
 }
 
+// ---------------------------------------------------------------------------
+// U: THE UNIVERSAL PART, a column of its own at x = 114, east of the source
+// yard's last stub (x = 107) by more than the neighbour gate. The headless
+// `univ` suite counts every port; what is left for a human is the difference
+// on the screen beside an ordinary balancer, and the gestures a script cannot
+// make: ALT + P, a fast replace from a real cursor, and the note a 33rd belt
+// gets. Every rig compiles, so the staging assertion's "every cluster has a
+// network" holds.
+// ---------------------------------------------------------------------------
+
+// fourFour is a 2x4 block of `name` fed one belt on its top row, with idle
+// one-tile belts into the other three rows and its third output dead-ended:
+// the case the universal part exists for.
+func fourFour(s fkapi.LuaSurface, name string, y int) {
+	for dy := 0; dy < 4; dy++ {
+		put(s, harness.Piece{Name: name, X: ucol, Y: y + dy})
+		put(s, harness.Piece{Name: name, X: ucol + 1, Y: y + dy})
+	}
+	feedTo(s, ucol-1, y, dirE, 2)
+	for dy := 1; dy < 4; dy++ {
+		put(s, harness.Piece{Name: belt, X: ucol - 1, Y: y + dy, Dir: &dirE})
+	}
+	for dy := 0; dy < 4; dy++ {
+		if dy != 2 {
+			drainFrom(s, ucol+2, y+dy, dirE, 4)
+			continue
+		}
+		for x := ucol + 2; x <= ucol+4; x++ {
+			put(s, harness.Piece{Name: belt, X: x, Y: y + dy, Dir: &dirE})
+		}
+	}
+}
+
+// pair is two parts of `name` side by side at (ucol, y), fed plain iron from
+// the west and drained east.
+func pair(s fkapi.LuaSurface, name string, y int) {
+	put(s, harness.Piece{Name: name, X: ucol, Y: y})
+	put(s, harness.Piece{Name: name, X: ucol + 1, Y: y})
+	feedTo(s, ucol-1, y, dirE, 2)
+	drainFrom(s, ucol+2, y, dirE, 2)
+}
+
+// univLimit is a universal column of 34 parts at (ucol, y): an input on each
+// of the top 32 rows (the top one fed, the rest one idle tile), the output on
+// row 32, and row 33 edgeless, for the 33rd belt.
+func univLimit(s fkapi.LuaSurface, y int) {
+	for dy := 0; dy < 34; dy++ {
+		put(s, harness.Piece{Name: univPart, X: ucol, Y: y + dy})
+	}
+	feedTo(s, ucol-1, y, dirE, 2)
+	for dy := 1; dy < 32; dy++ {
+		put(s, harness.Piece{Name: belt, X: ucol - 1, Y: y + dy, Dir: &dirE})
+	}
+	drainFrom(s, ucol+1, y+32, dirE, 3)
+}
+
+func bandUniv(s fkapi.LuaSurface) {
+	fourFour(s, part, -24)     // Ua: the ordinary part, one output blocked
+	fourFour(s, univPart, -16) // Ub: the same with universal parts; ALT + P here
+	pair(s, univPart, -6)      // Uc: the kinds side by side
+	pair(s, part, 0)           // Ud: fast replace by hand
+	univLimit(s, 8)            // Ue: the 33rd belt
+}
+
 // THE SOURCE YARD, south of the lane rigs: one infinite source per item, each
 // ending in a two-belt stub running south, so a player can lay two of them into
 // opposite sides of a belt and build whatever split feed they want to try.
@@ -605,8 +671,11 @@ func onInit() {
 	// is an ordinary thing for a guest to have an opinion about. So the two
 	// guards collapse into the return value, and both spellings mean the same
 	// thing here -- do it if freeplay is there, carry on if it is not. A
-	// headless --create loads no scenario script, so it is not there and both
-	// calls are no-ops; a player's freeplay world is where they land.
+	// headless --create is a freeplay world too (its save's control.lua
+	// requires base's freeplay script), so both calls land there as well:
+	// freeplay's on_init sets neither flag outside debug mode, and a
+	// --create's script.dat holds both, read on 2.1.25 on 2026-12-04. They
+	// act when the first player arrives, which a headless run never reaches.
 	fkapi.RemoteCall("freeplay", "set_disable_crashsite", fkapi.OfBool(true))
 	fkapi.RemoteCall("freeplay", "set_skip_intro", fkapi.OfBool(true))
 
@@ -620,6 +689,7 @@ func onInit() {
 	bandFastReplace(s)
 	bandLane(s)
 	bandYard(s)
+	bandUniv(s)
 
 	demoCross(s)
 	demoCompact(s)
@@ -638,7 +708,8 @@ func onInit() {
 
 	out.Open("gestures staged: pocket y-24, edge y-12, limit y0 " +
 		"(spare part at (20,-1)), bridge y45 (gap at (20,61)), fast replace y90 " +
-		"and the fed line at y103; lane-keeping column at x92, source yard at y28").End()
+		"and the fed line at y103; lane-keeping column at x92, source yard at y28, " +
+		"universal column at x114").End()
 	out.Open("demo scenes staged at x56: cross y-24, compact y-10, " +
 		"c-shape 8->8 y6, c-shape 8->9 y30, long run y60").End()
 }
@@ -667,6 +738,11 @@ var tags = []chartTag{
 	{lcol, 3, "L: ordinary part onto (92,5), lane part onto (93,5)"},
 	{lcol, 9, "L: lane parts over these two"},
 	{lcol, 17, "L: belt west from (91,19), then mine it"},
+	{ucol, -26, "U: ordinary 4-to-4, third output blocked"},
+	{ucol, -18, "U: universal 4-to-4, the same; ALT + P on (115,-16)"},
+	{ucol, -8, "U: ordinary part onto (114,-5), universal part onto (115,-5)"},
+	{ucol, -2, "U: universal parts over these two"},
+	{ucol, 6, "U: belt east onto (113,41), the 33rd input"},
 	{yardTagX, yardY - 1, yardTag},
 }
 
@@ -680,7 +756,7 @@ const (
 // The lines the player reads in chat when they spawn. They are the checklist's
 // own summary, kept beside it: test/interactive/README.md is the long form.
 var greeting = []string{
-	"[BBB] Five gesture rigs east of you, five demo scenes further east, and the lane-keeping part at x=92.",
+	"[BBB] Five gesture rigs east of you, five demo scenes further east, the lane-keeping part at x=92 and the universal part at x=114.",
 	"[BBB] A: y=-24 mine the balancer part by part.",
 	"[BBB] B: y=-12 lay a south-facing belt at (20,-9), mine it, then try (20,-13).",
 	"[BBB] C: y=0 lay a south-facing belt at (20,-2), against the spare part.",
@@ -689,6 +765,7 @@ var greeting = []string{
 	"[BBB] E: y=103 drop a part onto (20,103), the middle of the fed line.",
 	"[BBB] L: x=92 the lane-keeping part: compare y=-24 with y=-16, then the gestures at y=-6, 4, 10 and 18.",
 	"[BBB] Sources: y=28 below the lane column, six items, each on a belt stub to side-load from.",
+	"[BBB] U: x=114 the universal part: compare y=-24 with y=-16, then the gestures at y=-16, -6, 0 and 41.",
 	"[BBB] Expected outcomes and the log lines to grep: test/interactive/README.md",
 }
 
@@ -719,6 +796,9 @@ func welcome(p fkapi.LuaPlayer) {
 		fkapi.KeyValue{Key: fkapi.OfString("count"), Val: fkapi.OfNumber(10)}))
 	p.Insert(fkapi.OfMap(
 		fkapi.KeyValue{Key: fkapi.OfString("name"), Val: fkapi.OfString(lanePart)},
+		fkapi.KeyValue{Key: fkapi.OfString("count"), Val: fkapi.OfNumber(10)}))
+	p.Insert(fkapi.OfMap(
+		fkapi.KeyValue{Key: fkapi.OfString("name"), Val: fkapi.OfString(univPart)},
 		fkapi.KeyValue{Key: fkapi.OfString("count"), Val: fkapi.OfNumber(10)}))
 
 	fo, err := p.Force()

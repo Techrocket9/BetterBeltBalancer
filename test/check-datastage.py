@@ -1983,30 +1983,53 @@ def main() -> int:
 # same dump: its unit and level cap ARE the ordinary research's, it sits after
 # the ordinary research and nowhere else, it unlocks the lane recipe and
 # nothing else, and that recipe is not craftable from the start.
+#
+# THE UNIVERSAL PART'S RESEARCH IS THE SAME EQUATION (`univ_tech_wrong`), asked
+# beside the lane one on every arm through `kin_techs_wrong`.
 LANE_TECH, LANE_RECIPE = "bbb-lane-balancer", "bbb-lane-balancer-part"
+UNIV_TECH, UNIV_RECIPE = "bbb-universal-balancer", "bbb-universal-balancer-part"
 LANE_FIELDS = (', lane: .technology["%s"], lrec: .recipe["%s"]'
-               % (LANE_TECH, LANE_RECIPE))
+               ', univ: .technology["%s"], urec: .recipe["%s"]'
+               % (LANE_TECH, LANE_RECIPE, UNIV_TECH, UNIV_RECIPE))
+
+
+def kin_tech_wrong(ours: dict, tech, rec, tech_name, recipe_name) -> "str | None":
+    """Why a second part's research is not the ordinary one's cost after it,
+    or None."""
+    if tech is None:
+        return f"there is no `{tech_name}` technology"
+    if tech.get("unit") != ours.get("unit"):
+        return (f"`{tech_name}` charges {tech.get('unit')}\n{'':>5}  and "
+                f"`bbb-balancer` charges {ours.get('unit')}")
+    if tech.get("max_level") != ours.get("max_level"):
+        return (f"`{tech_name}` has max_level {tech.get('max_level')} and "
+                f"`bbb-balancer` {ours.get('max_level')}")
+    if tech.get("prerequisites") != ["bbb-balancer"]:
+        return (f"`{tech_name}`'s prerequisites are "
+                f"{tech.get('prerequisites')}, not ['bbb-balancer']")
+    if tech.get("effects") != [{"type": "unlock-recipe", "recipe": recipe_name}]:
+        return f"`{tech_name}` unlocks {tech.get('effects')}"
+    if rec is None or rec.get("enabled") is not False:
+        return (f"the recipe `{recipe_name}` is "
+                f"{'missing' if rec is None else 'enabled from the start'}")
+    return None
 
 
 def lane_tech_wrong(ours: dict, lane, lrec) -> "str | None":
     """Why the lane research is not the ordinary one's cost after it, or None."""
-    if lane is None:
-        return f"there is no `{LANE_TECH}` technology"
-    if lane.get("unit") != ours.get("unit"):
-        return (f"`{LANE_TECH}` charges {lane.get('unit')}\n{'':>5}  and "
-                f"`bbb-balancer` charges {ours.get('unit')}")
-    if lane.get("max_level") != ours.get("max_level"):
-        return (f"`{LANE_TECH}` has max_level {lane.get('max_level')} and "
-                f"`bbb-balancer` {ours.get('max_level')}")
-    if lane.get("prerequisites") != ["bbb-balancer"]:
-        return (f"`{LANE_TECH}`'s prerequisites are "
-                f"{lane.get('prerequisites')}, not ['bbb-balancer']")
-    if lane.get("effects") != [{"type": "unlock-recipe", "recipe": LANE_RECIPE}]:
-        return f"`{LANE_TECH}` unlocks {lane.get('effects')}"
-    if lrec is None or lrec.get("enabled") is not False:
-        return (f"the recipe `{LANE_RECIPE}` is "
-                f"{'missing' if lrec is None else 'enabled from the start'}")
-    return None
+    return kin_tech_wrong(ours, lane, lrec, LANE_TECH, LANE_RECIPE)
+
+
+def univ_tech_wrong(ours: dict, univ, urec) -> "str | None":
+    """Why the universal research is not the ordinary one's cost after it, or
+    None."""
+    return kin_tech_wrong(ours, univ, urec, UNIV_TECH, UNIV_RECIPE)
+
+
+def kin_techs_wrong(ours: dict, probe: dict) -> "str | None":
+    """Both second parts' research, out of one probe carrying LANE_FIELDS."""
+    return (lane_tech_wrong(ours, probe["lane"], probe["lrec"])
+            or univ_tech_wrong(ours, probe["univ"], probe["urec"]))
 
 
 def check_variants(factorio: str, series: str, mod_dir: Path) -> bool:
@@ -2093,13 +2116,13 @@ def check_variants(factorio: str, series: str, mod_dir: Path) -> bool:
             bad = True
             print(f"FAIL {arm}: the prerequisite is {ours['prerequisites']}, "
                   f"not [{value}] -- the unit moved and the tree position did not")
-        elif why := lane_tech_wrong(ours, p["lane"], p["lrec"]):
+        elif why := kin_techs_wrong(ours, p):
             bad = True
             print(f"FAIL {arm}: {why}")
         else:
             u = ours["unit"]
             print(f"  ok   {arm:<26} {u['count']} x {u['time']}s, after {value}; "
-                  f"{LANE_TECH} the same, after bbb-balancer")
+                  f"{LANE_TECH} and {UNIV_TECH} the same, after bbb-balancer")
 
     # THE WHOLE COST WRITTEN, one arm, asserting the unit, the prerequisite and
     # the whole log stream. See TECH_COST_ARMS for what the state is, why the
@@ -2136,14 +2159,14 @@ def check_variants(factorio: str, series: str, mod_dir: Path) -> bool:
                   f"{'':>5}  and the whole stream, in order, has to be "
                   f"{want_lines!r}")
             continue
-        if why := lane_tech_wrong(ours, got["probe"]["lane"], got["probe"]["lrec"]):
+        if why := kin_techs_wrong(ours, got["probe"]):
             bad = True
             print(f"FAIL {arm}: {why}")
             continue
         u = ours["unit"]
         print(f"  ok   {arm:<26} {u['count']} x {u['time']}s in "
               f"{[p[0] for p in u['ingredients']]}, after {want_after[0]}; "
-              f"{LANE_TECH} the same")
+              f"{LANE_TECH} and {UNIV_TECH} the same")
         for line in lines:
             print(f"{'':>5}  said {line!r}")
 
@@ -2187,14 +2210,14 @@ def check_variants(factorio: str, series: str, mod_dir: Path) -> bool:
                   f"{'':>5}  and the whole stream, in order, has to be "
                   f"{want_lines!r}")
             continue
-        if why := lane_tech_wrong(ours, got["probe"]["lane"], got["probe"]["lrec"]):
+        if why := kin_techs_wrong(ours, got["probe"]):
             bad = True
             print(f"FAIL {arm}: {why}")
             continue
         u = ours["unit"]
         print(f"  ok   {arm:<26} {u['count']} x {u['time']}s in "
               f"{[p[0] for p in u['ingredients']]}, after {tier}; "
-              f"{LANE_TECH} the same")
+              f"{LANE_TECH} and {UNIV_TECH} the same")
         if not lines:
             print(f"{'':>5}  and said nothing")
         for line in lines:
