@@ -1,6 +1,6 @@
 # The universal part
 
-A third balancer part, `bbb-universal-balancer-part`, red, whose network stays even where the ordinary one cannot: an output that is blocked or slow, an input that runs dry. Two portal reports asked for it, against 0.3.10: GennP's 4x4 fed one belt with one output blocked (the other three got 25%, 25% and 50%), and pacak's 6->4 fed below saturation (216/216/436/436). Built 2026-12-03 on `feat/universal-part`.
+A third balancer part, `bbb-universal-balancer-part`, red, whose network stays even where the ordinary one cannot: an output that is blocked or slow, an input that runs dry. Two portal reports asked for it, against 0.3.10: GennP's 4x4 fed one belt with one output blocked (the other three got 25%, 25% and 50%), and pacak's 6->4 fed below saturation (216/216/436/436). Built 2026-12-03 on `feat/universal-part` and released in 0.3.11 and 0.2.11 on 2026-12-04.
 
 ## The decision: an opt-in part, at a price
 
