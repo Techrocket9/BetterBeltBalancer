@@ -33,9 +33,9 @@ A saturated 2-in/2-out balancer over four parts, with a fifth part attached belo
 
 **Grow it.** Lay a south-facing belt at (20, -9), on the spare part's south face. The machine goes from two ports to four.
 
-**Shrink it again.** Mine that belt. The machine halves back to two ports, so the network it rebuilds cannot hold everything the teardown drained, and the overflow must reach your inventory rather than the floor.
+**Shrink it again.** Mine that belt. The machine halves back to two ports, so the network it rebuilds cannot hold everything the teardown drained. What does not fit waits inside the machine, and none of it reaches your inventory or the floor: you get back the belt you mined and what was on it, and nothing else.
 
-Log line for both: `offered ... items to player ... before the floor`, from the belt's removal.
+Log lines: `would not fit` and `kept ... more items on ... delay lines`, from the belt's removal, and no `offered ... items to player` line.
 
 **Then ask a part for a second belt.** Lay a south-facing belt at (20, -13), against the north face of a part that already has its input belt on the west. Expected:
 
