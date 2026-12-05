@@ -39,18 +39,22 @@
 
 | | `data_raw_sha256` | `mod_settings_sha256` | `prototype_list_checksum` |
 |---|---|---|--:|
-| **2.0.77** `base` | `caa2186fa5ff6e1e...` | `2270617e8f807ea0...` | 942423479 |
-| **2.0.77** `incumbent` | `b8930085c1a546ce...` | `2270617e8f807ea0...` | 4088530262 |
+| **2.0.77** `base` | `b46097076b4cda9f...` | `cbbd74813b0ef231...` | 2635269557 |
+| **2.0.77** `incumbent` | `94d84966a0cfc18d...` | `cbbd74813b0ef231...` | 2615406805 |
 | **2.1.16** `base` | `957bfa81da5125bf...` | `c1c8c44b50b6c724...` | 918808251 |
 | **2.1.16** `incumbent` | `4ffb0e3b68f149d8...` | `c1c8c44b50b6c724...` | 2044872442 |
 | **2.1.17** `base` | `fa8429596e3cd9be...` | `87d351968e34ece6...` | 2649866622 |
 | **2.1.17** `incumbent` | `fd4625c22c50527c...` | `87d351968e34ece6...` | 4244797564 |
-| **2.1.24** `base` | `dca49b15300d54dd...` | `3e0a5186e9e1c334...` | 529209389 |
-| **2.1.24** `incumbent` | `53dc8f381563a131...` | `3e0a5186e9e1c334...` | 4124439340 |
+| **2.1.24** `base` | `d447c9cc2d26c05a...` | `3e0a5186e9e1c334...` | 1810155458 |
+| **2.1.24** `incumbent` | `237fe1f8deecfd27...` | `3e0a5186e9e1c334...` | 3532248375 |
+| **2.1.25** `base` | `0d21476edbf3d37b...` | `3e0a5186e9e1c334...` | 1735875545 |
+| **2.1.25** `incumbent` | `d5aa74a5f0e6c643...` | `3e0a5186e9e1c334...` | 3436011585 |
 
 **THE 2.1.24 ROWS WERE TAKEN ON 2026-11-05 WITH THE PIN MOVING TO 2.1.24**, at the tree that took the plain network two deep, which touched no data-stage code. `mod_settings_sha256` is 2.1.17's to the digit on both mod sets; `data_raw` and the prototype list checksum moved, and with no 2.1.17 binary on the machine the move could not be diffed field by field against the old line. What reads the new line instead is the gate's own asserting arms, all twenty-two green on 2.1.24 over it: the recipes and research tiers, the speed arm at 0.5 from its underground, the collision-default arm at six layers, both merge arms and both note arms.
 
 **THE 2.1.24 `mod_settings_sha256` MOVED ON 2026-11-10 WITH FkRecipes go/v0.1.2**, `87d351968e34ece6` to `3e0a5186e9e1c334` on both mod sets, with both `data_raw_sha256` and both list checksums unmoved. The library's migration notes predicted exactly that (a round that rewrites only composed settings prose), and the prediction was checked before the capture: a tree at `89097d5` (v0.1.1), built in a scratch worktree and dumped on the same binary, came back green on the old line, and a field-by-field diff of its normalised settings dump against the bumped tree's is five leaves, the `localised_description` of `bbb-recipe-cost`, both text fields and both research numbers, with the normalised data-raw dumps byte-identical. The 2.0.77, 2.1.16 and 2.1.17 rows carry a `_stale` note naming the move, because no binary for them is on the machine.
+
+**THE 2.1.25 ROWS WERE TAKEN ON 2026-12-04, WHEN THE STEAM BETA MOVED TO 2.1.25**, at the universal part's tree. `mod_settings_sha256` is 2.1.24's to the digit on both mod sets. Against the normalised 2.1.24 dumps of the same data stage, kept from the last 2.1.24 run, a prototype-by-prototype diff changes eight base-game prototypes and adds one (`entity-ghost.depleted-mining-drill-proxy`), the same on both mod sets and none of them the mod's, and the settings dumps are byte-identical. Then `make datastage-check` 0 in 39.35 s over the new line, every arm. **The table was re-read off the file at the same time**: the 2.0.77 and 2.1.24 rows had moved with the lane research and the universal part and the table had not followed.
 
 **The table reproduces `test/datastage-goldens.json` and is re-read off it rather than edited by hand, which is a correction made on 2026-09-14 and not a convention it always had.** **RE-READ AGAIN ON 2026-09-17 AND TEN OF ITS EIGHTEEN CELLS MOVED, WHICH IS THE SAME CORRECTION TWICE**: the SIX 2.0.77 cells had drifted, still carrying the pre-0.3.3 digits after output priority's own 2026-09-15 capture had replaced every one of them in the file, and the FOUR 2.1.17 cells are today's capture, the first of this feature on a 2.1 binary. Re-reading the table off the file is four lines of Python and is worth doing on any pass that opens the file at all. SEVEN of its eighteen cells changed here, and they are two overlapping sets. SIX had simply DRIFTED from the file: the 2.0.77 `mod_settings` pair, which still said `aa75497e55ce4333` after fix rounds 2 and 3 had moved it twice, and four 2.1.17 cells still carrying 2.1.16's digits after the 2026-09-14 engine run had already replaced them (`base` data-raw, both `mod_settings`, and `base`'s list checksum; `incumbent`'s data-raw and list checksum really were 2.1.16's to the digit at that capture, so those two had not drifted). FOUR were moved by the re-capture recorded below, all of them 2.1.17's. The two sets overlap in three. **Every row is the current golden and only the 2.1.17 row describes the current tree**: the 2.1.16 rows are 0.3.2's and the 2.0.77 rows are pre-curve-feature, and all four carry `_stale` notes, because neither engine is on this machine. The paragraph immediately below is the record of an earlier round and its 2.0.77 chain stops at `aa75497e55ce4333`; fix rounds 2 and 3 carried it on to `b6e583e6163249ba` and then `f83e037d8f787dcf`, which is the cell.
 

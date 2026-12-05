@@ -86,5 +86,27 @@
       ],
       "prototype_list_checksum": "3532248375"
     }
+  },
+  "2.1.25": {
+    "_note": "Captured by --capture; read the dump before trusting a fresh line. Per engine and per mod set: the dump carries every prototype every mod defined. Only the DEFAULT settings are hashed; the variant and speed arms assert values.",
+    "base": {
+      "bbb_lines": [],
+      "data_raw_sha256": "0d21476edbf3d37bab775c25646ebf3dca2e516b2925cfc7e3ee71ca9ae044d1",
+      "mod_settings_sha256": "3e0a5186e9e1c3345189a96c046316e7229fc06b33d0ea4cd1b12faee7c67a4c",
+      "mods": [
+        "better-belt-balancer"
+      ],
+      "prototype_list_checksum": "1735875545"
+    },
+    "incumbent": {
+      "bbb_lines": [],
+      "data_raw_sha256": "d5aa74a5f0e6c643777f170cc5cf89c0cb9c71c076d29413b0315285254c6fe6",
+      "mod_settings_sha256": "3e0a5186e9e1c3345189a96c046316e7229fc06b33d0ea4cd1b12faee7c67a4c",
+      "mods": [
+        "better-belt-balancer",
+        "belt-balancer-2"
+      ],
+      "prototype_list_checksum": "3436011585"
+    }
   }
 }
