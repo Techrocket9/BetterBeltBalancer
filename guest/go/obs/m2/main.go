@@ -144,6 +144,12 @@
 //	         the outer box took the inner balancer's interfaces with it, and the
 //	         inner fingerprint never moved, so nothing ever rebuilt it; an upgrade
 //	         that adopted by box did the same thing on load (the `upg` suite)
+//	relay    the same bug met through a BELT rather than a gap: a 2 -> 2 whose
+//	         two outputs are one-tile belts into the two inputs of a second
+//	         2 -> 2, whose input parts stand inside the first one's box. It is
+//	         the train station of the GitHub issue that reported the bug, cut
+//	         down to the parts that make it. The first gains an unfed input at
+//	         tick 900, and the second must still deliver a full belt per output
 //
 // Plus two measurements that are not rigs:
 //   - a profiler around a forced full recompile of sat4 and sat8
@@ -396,6 +402,7 @@ var rigs = []rigCfg{
 
 	// the nest band
 	{name: "nest", outs: 2, build: buildNest},
+	{name: "relay", outs: 2, build: buildRelay},
 }
 
 // The state a rig keeps once it is built. TILES and not entities: everything
@@ -904,6 +911,51 @@ func buildNest(s fkapi.LuaSurface, base int) []harness.XY {
 	return []harness.XY{sink(s, 7, base), sink(s, 7, base+3)}
 }
 
+// relay: one balancer feeding another through two one-tile belts, with the
+// second one's input parts inside the first one's box. Relative to the band's
+// base row b:
+//
+//	first   a 2x4 block of parts (0..1, b..b+3) and a tail (2..3, b+3) along
+//	        its bottom row, so its box is x 0..3, y b..b+3. Fed from the west
+//	        into (0, b) and (0, b+1); drained east out of (1, b) and (1, b+1)
+//	        onto the one-tile belts at (2, b) and (2, b+1)
+//	second  a 2x2 block (3..4, b..b+1). Its input parts (3, b) and (3, b+1)
+//	        take those belts and stand inside the first one's box; (3, b+2) is
+//	        empty, so the tail never touches it. Drained east out of (4, b) and
+//	        (4, b+1)
+//
+// THIS IS THE STATION FROM GITHUB ISSUE 4, CUT DOWN. The reporter's first
+// balancer was a 2x4 fed four belts from the east, its tail carried two
+// undergrounds to a third balancer, and its two outputs fed the east end of a
+// 25-part row: the same box, the same two one-tile belts, the same two input
+// parts inside it, mirrored. The tail here carries nothing, because what it is
+// for is the box. Under the old teardown, any rebuild of the first balancer
+// destroyed the second one's two inputs, and nothing rebuilt the second, so its
+// outputs stopped: in the report, whenever robots finished the first balancer
+// after the second, and at every station at once on a mod update.
+//
+// The tick-900 belt goes against (0, b+2), whose west face is free.
+var relayBase int
+
+func buildRelay(s fkapi.LuaSurface, base int) []harness.XY {
+	relayBase = base
+	for y := base; y <= base+3; y++ {
+		put(s, part, 0, y, nil, "")
+		put(s, part, 1, y, nil, "")
+	}
+	put(s, part, 2, base+3, nil, "")
+	put(s, part, 3, base+3, nil, "")
+	for i := 0; i < 2; i++ {
+		sourceE(s, -5, base+i)
+		beltsX(s, belt, &dirE, -3, -1, base+i)
+		put(s, belt, 2, base+i, &dirE, "")
+		put(s, part, 3, base+i, nil, "")
+		put(s, part, 4, base+i, nil, "")
+		beltsX(s, belt, &dirE, 5, 6, base+i)
+	}
+	return []harness.XY{sink(s, 7, base), sink(s, 7, base+1)}
+}
+
 // sload: the negative the curve band needs, and the branch `pass` covers from
 // the other side.
 //
@@ -1301,6 +1353,12 @@ func grow() {
 	if nestBase != 0 {
 		put(harness.Surface(surfA), belt, -1, nestBase+2, &dirE, "")
 		out.Open("nest: outer input added at tick ").U(harness.Tick()).End()
+	}
+	// The relay's first balancer gains an unfed input, which moves its
+	// fingerprint and nothing about the second one's.
+	if relayBase != 0 {
+		put(harness.Surface(surfA), belt, -1, relayBase+2, &dirE, "")
+		out.Open("relay: first input added at tick ").U(harness.Tick()).End()
 	}
 }
 

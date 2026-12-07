@@ -64,7 +64,8 @@ ON0, ON1 = 4260, 4660
 # block at the top of guest/go/obs/m2/main.go. The last two are the curve band:
 # `curve`, a 2->2 over four parts, and `sload`, a 1->1 over two with a third
 # edgeless part carrying the belt that must NOT become a port. The nest band
-# adds two more: a fourteen-part C and the two-part balancer inside it. The two
+# adds two more: a fourteen-part C and the two-part balancer inside it, and
+# `relay` two more, a ten-part balancer feeding a four-part one. The two
 # 6->4 rigs in the shape band are twelve parts each, and the grow band's 8->7
 # is sixteen and its two 3->2s six each.
 #
@@ -72,7 +73,7 @@ ON0, ON1 = 4260, 4660
 # whole reason it is a constant: a rig that quietly lost a row, or that was
 # rebuilt one column wide in the old multi-edge idiom, moves this number, and
 # nothing the guest reports about itself could say so.
-WANT_CLUSTERS, WANT_PARTS = 30, 231
+WANT_CLUSTERS, WANT_PARTS = 32, 245
 
 # Every profiler window this suite is supposed to publish, by its LABEL.
 #
@@ -205,6 +206,11 @@ EXPECT = [
     # swept the outer box and took the inner interfaces with it; under the `upg`
     # suite it is also an adoption that read the box rather than the parts.
     ("nest", 2, 2.0, 0.01),
+    # One balancer feeding another through two one-tile belts, the second one's
+    # input parts inside the first one's box, and the first rebuilt at tick 900:
+    # the station from GitHub issue 4. The two slots are the second balancer's
+    # outputs. Zero is the first one's teardown taking the second one's inputs.
+    ("relay", 2, 2.0, 0.01),
 ]
 
 
