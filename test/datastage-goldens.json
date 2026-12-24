@@ -108,5 +108,27 @@
       ],
       "prototype_list_checksum": "3436011585"
     }
+  },
+  "2.1.28": {
+    "_note": "Captured on Factorio 2.1.28 (build 88205) on 2026-12-24, with trunk's api pin moving to 2.1.28 and no source moving. FkLua's data-stage gate kept a raw 2.1.24 dump; a field diff of it against the same guest's 2.1.28 dump is 218 changed leaves, all base or Space Age prototypes'. With those leaves put back wherever they appear, both normalised data-raw dumps here hash to the 2.1.24 line's data_raw_sha256 (d447c9cc2d26c05a base, 237fe1f8deecfd27 incumbent), so none of the mod's prototypes moved. mod_settings_sha256 is 2.1.24's and 2.1.25's to the digit, and prototype_list_checksum is 2.1.25's. Per engine and per mod set: the dump carries every prototype every mod defined. Only the DEFAULT settings are hashed; the variant and speed arms assert values.",
+    "base": {
+      "bbb_lines": [],
+      "data_raw_sha256": "1c3f2707fc03ca491e5b2ba465665ee644451a5be77c9d4e24bb373eead75a0b",
+      "mod_settings_sha256": "3e0a5186e9e1c3345189a96c046316e7229fc06b33d0ea4cd1b12faee7c67a4c",
+      "mods": [
+        "better-belt-balancer"
+      ],
+      "prototype_list_checksum": "1735875545"
+    },
+    "incumbent": {
+      "bbb_lines": [],
+      "data_raw_sha256": "411b48c023dec325f230184d99a1b061f70f46bb5fa2dc6b17d30d5560dc3e5c",
+      "mod_settings_sha256": "3e0a5186e9e1c3345189a96c046316e7229fc06b33d0ea4cd1b12faee7c67a4c",
+      "mods": [
+        "better-belt-balancer",
+        "belt-balancer-2"
+      ],
+      "prototype_list_checksum": "3436011585"
+    }
   }
 }

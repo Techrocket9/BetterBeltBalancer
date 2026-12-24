@@ -662,3 +662,12 @@ Factorio 2.1.25, trunk at `4a80fb6` plus the new rig. The issue's blueprint deco
 - Trunk: `make test SUITES="m2 upg"` 0 in 90.9 s. `relay 1304 1306 1.998x 0.15%` under both; M2's final audit `32 clusters, 245 parts, 32 networks, drift=0, unbuilt=0, refused=0`; upg `32 networks adopted as they stood, 0 rebuilt`.
 - Red: a sibling worktree at the same tree with `git show d15de0e -- guest/go/{compile,lifecycle,priority,settle}.go | git apply -R` (clean). `make test SUITES="m2 upg"` 2, failing only `nest` (`1304 0`) and `relay` (`0 0`), final audit still `drift=0 unbuilt=0`. `make test SUITES=upg` alone: `30 networks adopted as they stood, 2 rebuilt`, and `assert-m2.py` over those logs `nest 1306 0`, `relay 0 0`.
 - Repair on update, one-off: the fix-reverted observer patched to add the relay's unfed input and audit inside `on_init`, so the `--create` save holds a broken second balancer; staged from the fix-reverted package, swapped between phases for trunk's `dist/better-belt-balancer_0.3.11` at 0.3.12 (`swap_shipped` with `MOD_DIR` pointed at trunk). `rebuilt from world: ... 31 networks adopted, 1 rebuilt`, `creates=11`; `relay 1306 1306 2.000x`; `assert-m2.py` passed; `assert-upgrade.py` failed only on its `0 rebuilt` bound, which a deliberately broken save is meant to trip. The worktree is removed.
+
+## Factorio 2.1.28 and FkLua 7c0a32c, 2026-12-24
+
+Trunk's api pin moved from 2.1.24 to 2.1.28, the stable release and the installed engine (build 88205). `gen-bindings` and `lock` are the only code that moved; `base >= 2.1.0` and the version stay, and nothing is released. `fklua api check` names two things this guest reaches that changed: `LuaRendering::draw_sprite` gained `sprite_width` and `sprite_height`, and `MapGenSettings` gained `property_expressions`. The guest fills both by field name, so the new fields are absent and no call site moved.
+
+- `make check` 0. `make test` 0 in 406 s and `make GC=leaking test` 0 in 411 s, side by side in two copies of the tree: every suite in both arms, `flip` skipped as it is on every 2.1 engine.
+- `make datastage-check`: every asserting arm green, then the 2.1.28 row captured and the whole gate 0 over it. [`../verification/gates.md`](../verification/gates.md) has the hashes and how the move was accounted.
+- `release/2.0` is untouched at 2.0.77: no 2.0 binary is installed.
+- `--benchmark-verbose` with a named counter list, which took a SIGSEGV on 2.1.16, wrote 100 rows of 100 on 2.1.28 on a vanilla save. `bench/run.sh` still skips the pass on every 2.1 engine unless `BENCH_VPROF_FORCE=1`.
