@@ -115,8 +115,11 @@ MOD_DIR   := $(DIST)/$(MOD_NAME)_$(MOD_VERSION)
 # a fact about the growth law. The collected arm ended the same 3,400 operations
 # on 0.52 MiB of linear memory against 31.9, with a worst tick of 71 ms.
 #
-# `make GC=leaking` stays buildable and green, and all ten suites are run in
-# both arms on every pass that touches this decision.
+# `make GC=leaking` stays buildable, and its gate is `make GC=leaking test
+# SUITES=mar` (since 2026-12-25): the leaking arm exists for mar's
+# permanent-heap slope table and as the baseline a pass that re-takes this
+# decision measures against. The other suites under it test a build nobody
+# runs. See agents/verification/gates.md.
 #
 # THE SHIPPED ARM IS IN fklua.toml (`gc = "collected"`) AND NOT IN A FLAG HERE,
 # which is the standard shape: `fklua mod` reads the manifest, so the default

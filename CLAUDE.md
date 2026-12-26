@@ -80,7 +80,7 @@ The annotated command list, the TinyGo flags and the `--persist=packed` decision
 | `make guest` | TinyGo -> `dist/bbb.wasm` and `dist/bbbdata.wasm`. `GC=leaking` builds the other `-gc` arm; `QUIET=1` drops `[BBB]` lines |
 | `make mod` / `make zip` / `make install` | package from `fklua.toml`; fails on a lost event/member prune (`dist/.fklua-mod.log`) |
 | `make check` | the six pure packages' tests, `go vet` of the data guest, bindings and lock current, gofmt, `test/check-release-arm.sh` |
-| `make test` | all nineteen suites against the installed Factorio. `make GC=leaking test` is the other arm, run as ONE invocation |
+| `make test` | all nineteen suites against the installed Factorio. The `-gc=leaking` arm is gated by `make GC=leaking test SUITES=mar` only: it exists for `mar`'s permanent-heap slopes and as the baseline for re-taking the GC decision |
 | `make datastage-check` | Factorio `--dump-data` against `test/datastage-goldens.json`: 24 arms, not part of `make test` |
 | `make prestate`, `make observers`, `make graphics` | the pre-state fixture for `curv`, the observer packages, the sprite sheet |
 | `make player-fixture SAVE=...` | re-cut `test/fixtures-player/` from a client save ([`agents/verification/player-fixture.md`](agents/verification/player-fixture.md)) |

@@ -143,7 +143,8 @@ guest/go/                the Go guest, its own module (//go:wasmimport is
                          gc.go is the `--gc=collected` seam and the `[BBB] heap`
                          line. --gc=collected IS THE SHIPPED BUILD since
                          2026-08-02 ("The third decision"); `make GC=leaking`
-                         builds the other arm and both stay green. The seam is
+                         builds the other arm, gated by `make GC=leaking test
+                         SUITES=mar` since 2026-12-25. The seam is
                          an import that is an EMPTY PACKAGE under -gc=leaking,
                          one CollectIfNeeded at the end of fk_on_deferred, and
                          one gcArmIfNeeded at the end of fk_on_event -- which

@@ -267,7 +267,7 @@ Same 3,400 operations, the other arm:
 
 The rule this pass set out with, from the section above: **flip if the re-measured steady-state costs are within noise of leaking, AND the post-load transient is materially reduced or bounded and explained, AND the size penalty is the only remaining cost** — weighed against removing the marathon stall class. All three passed, and the thing on the other side of the scale got bigger rather than smaller. **BetterBeltBalancer ships `--gc=collected`.**
 
-`make GC=leaking` stays buildable, stays green on all seven suites, and is what a future pass re-measures against. What would reverse THIS decision:
+`make GC=leaking` stays buildable and is what a future pass re-measures against. **Since 2026-12-25 it is gated by `make GC=leaking test SUITES=mar` and not by the whole estate**: its two uses are `mar`'s permanent-heap slope table, which only a build where every allocation is permanent can read per operation, and this baseline; the other suites under it test a build nobody ships ([`gates.md`](../verification/gates.md), "The leaking arm is gated by `mar`"). What would reverse THIS decision:
 
 - **a `fk_module.lua` that a mod portal or a load time cannot carry.** 1.9 MB is the cost, and it is the whole cost.
 - **a guest whose live set stops being ~9 KB.** Every argument above rests on the collector having almost nothing to retain, which is what makes its mark cheap and its steps invisible. A guest that kept state per network rather than a 64-bit fingerprint would be a different measurement.

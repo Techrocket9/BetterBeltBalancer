@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Assert the guest's permanent-heap SLOPE per net-zero world operation.
 
-Under `-gc=leaking` -- which is what this mod ships -- nothing the guest
-allocates ever comes back. So the interesting number is not the heap at any one
-moment, it is the slope: how many bytes one complete place-and-remove cycle adds
-that are then in the save, in every multiplayer join, and in Lua's collector's
-walk for the rest of the session.
+Under `-gc=leaking` nothing the guest allocates ever comes back. So the
+interesting number is not the heap at any one moment, it is the slope: how many
+bytes one complete place-and-remove cycle adds that never come back. The mod
+ships `--gc=collected` (since 2026-08-02); the leaking arm is kept for this
+table and as the baseline for re-taking that decision, and
+`make GC=leaking test SUITES=mar` is its gate. A per-operation allocation the
+slope catches here is collector work and heap pressure in the shipped arm.
 
 The instrument is the guest's own probe. `[BBB] heap post-audit sys=… alloc=…`
 is `runtime.ReadMemStats` through TinyGo's bump allocator, so `alloc` is every
@@ -151,8 +153,8 @@ def samples(lines):
 # Under `--gc=collected` the heap is RECLAIMED, so `alloc` is not a permanent
 # total and its slope is not a leak rate -- the number that matters there is the
 # linear memory, because that is what never shrinks and what Factorio bills.
-# `make GC=collected` has to stay green, so this suite reports the right thing in
-# both arms rather than only in the shipped one.
+# The default `make test` runs this suite collected and the leaking gate runs it
+# leaking, so it reports the right thing in both arms.
 COLLECTED_SYS_CEILING = 4 * 1024 * 1024
 COLLECTED_LIVE_CEILING = 256 * 1024
 

@@ -4,7 +4,11 @@
 make guest    # TinyGo -> dist/bbb.wasm.  QUIET=1 drops the [BBB] log lines
               # The default is GC=collected, FkLua's paced collector, and it
               # is the SHIPPED build; GC=leaking builds the other arm, which
-              # stays green on all seventeen suites. See "The third decision"
+              # is GATED BY `make GC=leaking test SUITES=mar` AND NOTHING MORE
+              # since 2026-12-25: it exists for mar's permanent-heap slopes
+              # and as the baseline for re-taking the GC decision, and the
+              # other suites under it only test a build nobody runs. See
+              # "The third decision" and agents/verification/gates.md
               #
               # AND dist/bbbdata.wasm, the DATA GUEST, whose flags are its own
               # and do NOT move with GC=: -gc=leaking always, because a data
@@ -142,7 +146,7 @@ make observers
 
 The TinyGo flags are FkLua's and each one is load-bearing (`../FkLua/agents/guests.md`): `-target=wasm-unknown -scheduler=none -opt=2`, plus the `-gc` the mode stamp moves. binaryen (`wasm-opt`) is a hard dependency of the TinyGo build, not an optional extra.
 
-**`--gc=collected` is the shipped build since 2026-08-02, and the `-gc` mode is a decision rather than a requirement.** Upstream shipped the paced collector, this mod measured it three times, and the answer changed on the third because the measurement did: the steady state cannot tell the arms apart on today's pin, the post-load collector transient fell from 152 ticks to 71, and the thing leaking costs is a **782 ms single-tick `memory.grow` stall** at the 16→32 MiB doubling — measured, not projected. `make GC=leaking` builds the other arm and all seven suites are green in both. Read "The collected-mode postscript" and its four decision sections in order, and **"The marathon save"** for what the flip is about.
+**`--gc=collected` is the shipped build since 2026-08-02, and the `-gc` mode is a decision rather than a requirement.** Upstream shipped the paced collector, this mod measured it three times, and the answer changed on the third because the measurement did: the steady state cannot tell the arms apart on today's pin, the post-load collector transient fell from 152 ticks to 71, and the thing leaking costs is a **782 ms single-tick `memory.grow` stall** at the 16→32 MiB doubling — measured, not projected. `make GC=leaking` builds the other arm, and since 2026-12-25 its gate is `make GC=leaking test SUITES=mar` alone ("The leaking arm is gated by `mar`" in [`gates.md`](../verification/gates.md)). Read "The collected-mode postscript" and its four decision sections in order, and **"The marathon save"** for what the flip is about.
 
 **`--persist=packed`, decided three times.** The guest heap is in every save and every multiplayer join, so the mode is a shipping cost, not a preference — and the right answer has changed twice because what it depends on changed upstream twice. The history, because each step explains the next:
 
