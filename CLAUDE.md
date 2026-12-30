@@ -26,6 +26,7 @@ Conventions are inherited from FkLua — read [`../FkLua/CLAUDE.md`](../FkLua/CL
 
 ## Critical rules
 
+- **Work directly on `master`, in the main checkout, unless the user says otherwise** (user, 2026-12-29). No feature branch and no worktree of its own for ordinary work. Where the app has already put a session in a worktree, its commits go to `master` by fast-forward as they are made and its branch is deleted. `release/2.0` is unchanged: it is recut from `master` at a release, and the temporary worktrees a recut or a comparison build needs are removed when it is done.
 - **Rebase, never merge.** Trunk is `master`, history is linear, `git merge --ff-only` is the guard.
 - **Determinism is a correctness property.** Factorio is lockstep multiplayer: no entropy, no wall clock, no iteration-order dependence in anything host-visible. Lua `pairs` order over tables keyed by anything but dense integers is a desync.
 - **Documentation drift is a gate failure, not a follow-up.** Update the note that describes a change in the same commit as the change: this file for what it states itself, and otherwise the file under `agents/` that owns the topic (the index says which). A dated verification record is appended to [`agents/history/verification-log.md`](agents/history/verification-log.md). A new topic gets a file in the directory it belongs to and a row in the index here; this file stays an index, and a section that grows past a screen moves out. Create `agents/` files on demand only.
