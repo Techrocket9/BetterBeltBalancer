@@ -77,7 +77,9 @@ make check    # the SIX pure packages' unit tests (plan, skin, carry, tune,
               # `CheckLocaleWith` plus BBB's three extra assertions (a
               # description on all six settings, a name on the hand-rolled
               # bool, and the grandfather message quoting a menu label that
-              # exists); `go vet` over the data guest, which is the one package
+              # exists), and where translation_test.go holds every other
+              # language to the English file; `go vet` over the
+              # data guest, which is the one package
               # no `go test` can reach (//go:wasmimport is rejected outside
               # GOARCH=wasm) -- and it needs NO build tag since round two, the
               # library shipping host stubs for its three emit entry points;

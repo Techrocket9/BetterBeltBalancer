@@ -508,6 +508,8 @@ guest/go/obs/            THE TEST OBSERVERS, and the second half of "no
                          stages one from there when it exists
 mod-data/                the mod's ASSETS, and SINCE 2026-08-25 NOT ONE LINE OF
                          LUA: graphics/, locale/, changelog.txt, thumbnail.png.
+                         locale/ is en and nine translations
+                         (agents/features/translations.md).
                          `fklua mod` merges it into the package itself;
                          fklua.toml's `[mod] data` names it. It held ten
                          hand-written Lua files until the data stage became a

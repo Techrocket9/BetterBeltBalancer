@@ -143,8 +143,8 @@ func wantSettings() []wantSetting {
 				presetLine("bbb-recipe-cost", "belt-express", "4 steel-plate, 2 iron-gear-wheel, 2 express-transport-belt"),
 				presetLine("bbb-recipe-cost", "splitter", "1 splitter, 2 iron-plate"),
 				presetLine("bbb-recipe-cost", "splitter-express", "1 express-splitter, 2 steel-plate"),
-				fkrecipes.Str(dropdownLadderSentence),
-				fkrecipes.Str(dropdownSwitchSentence),
+				said("\n", "dropdown-ladder", dropdownLadderSentence),
+				said("\n", "dropdown-switch-below", dropdownSwitchSentence),
 			),
 		},
 		{
@@ -170,7 +170,9 @@ func wantSettings() []wantSetting {
 				localeRef("mod-setting-description",
 					"better-belt-balancer-recipe-ingredients",
 					"better-belt-balancer-recipe-ingredients"),
-				fkrecipes.Str("\ndefault: 4 iron-plate, 2 iron-gear-wheel, 2 transport-belt"),
+				said("\n", "default-line",
+					"default: 4 iron-plate, 2 iron-gear-wheel, 2 transport-belt",
+					fkrecipes.Str("4 iron-plate, 2 iron-gear-wheel, 2 transport-belt")),
 			}, textFieldLines(true)...)...),
 		},
 		{
@@ -215,7 +217,7 @@ func wantSettings() []wantSetting {
 				costPresetLine("bbb-tech-cost", "logistics", "logistics"),
 				costPresetLine("bbb-tech-cost", "logistics-2", "logistics-2"),
 				costPresetLine("bbb-tech-cost", "logistics-3", "logistics-3"),
-				fkrecipes.Str(dropdownSwitchSentence),
+				said("\n", "dropdown-switch-below", dropdownSwitchSentence),
 			),
 		},
 		{
@@ -243,7 +245,8 @@ func wantSettings() []wantSetting {
 				localeRef("mod-setting-description",
 					"better-belt-balancer-tech-packs",
 					"better-belt-balancer-tech-packs"),
-				fkrecipes.Str("\ndefault: 1 automation-science-pack"),
+				said("\n", "default-line", "default: 1 automation-science-pack",
+					fkrecipes.Str("1 automation-science-pack")),
 			}, textFieldLines(false)...)...),
 		},
 		{
@@ -309,6 +312,35 @@ func localeRef(section, key, raw string) fkrecipes.Value {
 	)
 }
 
+// said is one of the library's sentences as FkRecipes v0.1.4 composes it: a
+// choice between this mod's locale entry for the sentence and the English.
+//
+// THE KEY IS UNDER THIS MOD'S OWN NAME, so the prefix is written out here
+// rather than read from [ModName]: every file under mod-data/locale carries it
+// as a section heading, and a rename has to fail somewhere.
+//
+// THE LEAD IS IN BOTH ALTERNATIVES. In the first it sits in a group with the
+// key, so it dies with an undefined one and no translator has a line break to
+// keep; in the second it is the head of the one string that used to be the
+// whole element.
+func said(lead, id, english string, values ...fkrecipes.Value) fkrecipes.Value {
+	return saidWith(lead, id, fkrecipes.Str(lead+english), values...)
+}
+
+// saidWith is [said] where the English is not one string: a cost preset's holds
+// two localised strings of its own.
+func saidWith(lead, id string, english fkrecipes.Value, values ...fkrecipes.Value) fkrecipes.Value {
+	key := fkrecipes.Str("better-belt-balancer-fkrecipes." + id)
+	return fkrecipes.Arr(
+		fkrecipes.Str("?"),
+		fkrecipes.Arr(
+			fkrecipes.Str(""),
+			fkrecipes.Str(lead),
+			fkrecipes.Arr(append([]fkrecipes.Value{key}, values...)...)),
+		english,
+	)
+}
+
 // The library's own sentences, transcribed. They are constants rather than
 // literals at each site for the reason [textFieldLines] is one helper: they are
 // the LIBRARY'S text, identical wherever it composes them, so a second
@@ -317,10 +349,10 @@ func localeRef(section, key, raw string) fkrecipes.Value {
 // is written out at every site instead.
 //
 // TRANSCRIBED FROM WHAT THE PLAN EMITS AND CHECKED AGAINST THE LIBRARY'S OWN
-// CONSTANTS, one by one: `textFormatLine` with `ingredientNoneClause`,
-// `textSwitchLine`, `textFallbackLine`, `dropdownSwitchLine`,
-// `researchRangeLine`, `packsLadderLine` and `dropdownLadderLine` in FkRecipes
-// go/customize.go at go/v0.1.2.
+// PHRASES, one by one: `ingredientFormat`, `packsFormat`, `textSwitchAbove`,
+// `textFallbackLine`, `dropdownSwitchBelow`, `packsLadderLine` and
+// `dropdownLadderLine` in FkRecipes at go/v0.1.4. They carry no line break:
+// [said] is what puts it in front of both alternatives.
 //
 // FkRecipes v0.1.2 REWROTE ALL OF THEM SHORTER, and deleted one. The wrap
 // sentence ("a list too long for one line continues on the next") is gone from
@@ -329,7 +361,7 @@ func localeRef(section, key, raw string) fkrecipes.Value {
 // sentence is composed once per pair rather than once per field (see
 // [textFieldLines]). The two research numbers are the one place the text grew.
 const (
-	formatSentence = "\nInternal names, as on the default line, up to 2000 " +
+	formatSentence = "Internal names, as on the default line, up to 2000 " +
 		"characters."
 	// THE WORD `none` IS AN INGREDIENT CLAUSE AND NOT A SENTENCE, appended to
 	// the format line above on an ingredient list and on nothing else.
@@ -339,7 +371,7 @@ const (
 	// field at "aab", `bbb-tech-cost` at "b" and its pack field at "bad". The
 	// library compares the EMITTED ORDER STRINGS rather than the declaration
 	// order, so this word is a fact about where the rows land in the menu.
-	textSwitchSentence = "\nLeave this as default and the option chosen above " +
+	textSwitchSentence = "Leave this as default and the option chosen above " +
 		"decides; anything else applies instead."
 	// SET ASIDE AND THEN NOTHING ELSE HAPPENS, which is the wording FkRecipes
 	// ca4c344 arrived at and v0.1.2 shortened without changing the claim. It
@@ -348,11 +380,11 @@ const (
 	// mod measured all six of them under one byte-identical sentence. What is
 	// true on all six, and beside a field with no dropdown at all, is that the
 	// field behaves as though it held the word `default`.
-	textFallbackSentence = "\nText this mod cannot use is set aside as though " +
+	textFallbackSentence = "Text this mod cannot use is set aside as though " +
 		"it said default; the reason is in the log or the load error."
 	// And BELOW on both dropdowns, which is the same two pairs read from the
 	// other end.
-	dropdownSwitchSentence = "\nThe setting below applies instead while it " +
+	dropdownSwitchSentence = "The setting below applies instead while it " +
 		"does not say default."
 
 	// THE LADDER LINES, WHICH ARE THIS MOD'S OWN FINDING COMPOSED BY THE
@@ -376,10 +408,10 @@ const (
 	// ingredient text field with no ingredient dropdown beside it, and this
 	// mod has none: its one ingredient field sits beside `bbb-recipe-cost`,
 	// whose own line already says it (see [textFieldLines]).
-	packsLadderSentence = "\nA pack your mods lack takes the mod's next name " +
+	packsLadderSentence = "A pack your mods lack takes the mod's next name " +
 		"for it or is left out; two landing on one pack are added, so the " +
 		"research can take fewer packs than shown."
-	dropdownLadderSentence = "\nAn entry your mods lack takes the mod's next " +
+	dropdownLadderSentence = "An entry your mods lack takes the mod's next " +
 		"name for it or is left out; two landing on one name are added, so an " +
 		"option can craft a shorter list than it shows."
 )
@@ -408,7 +440,7 @@ func presetLine(setting, value, text string) fkrecipes.Value {
 		fkrecipes.Str(""),
 		fkrecipes.Str("\n"),
 		localeRef("string-mod-setting", setting+"-"+value, value),
-		fkrecipes.Str("\n  to type: "+text),
+		said("\n  ", "preset-to-type", "to type: "+text, fkrecipes.Str(text)),
 	)
 }
 
@@ -458,16 +490,16 @@ func presetLine(setting, value, text string) fkrecipes.Value {
 // subject.
 func textFieldLines(ingredients bool) []fkrecipes.Value {
 	var lines []fkrecipes.Value
-	format := formatSentence
+	id, format := "text-format-packs", formatSentence
 	if ingredients {
-		format += noneClause
+		id, format = "text-format-ingredients", formatSentence+noneClause
 	} else {
-		lines = append(lines, fkrecipes.Str(packsLadderSentence))
+		lines = append(lines, said("\n", "text-ladder-packs", packsLadderSentence))
 	}
 	return append(lines,
-		fkrecipes.Str(format),
-		fkrecipes.Str(textSwitchSentence),
-		fkrecipes.Str(textFallbackSentence),
+		said("\n", id, format, fkrecipes.Str("2000")),
+		said("\n", "text-switch-above", textSwitchSentence),
+		said("\n", "text-set-aside", textFallbackSentence),
 	)
 }
 
@@ -490,8 +522,10 @@ func numberDescription(setting, max string) fkrecipes.Value {
 	return fkrecipes.Arr(
 		fkrecipes.Str(""),
 		localeRef("mod-setting-description", setting, setting),
-		fkrecipes.Str("\nLeave this at 0 and the option chosen above supplies "+
-			"the number; otherwise a whole number up to "+max+"."),
+		said("\n", "number-switch-above",
+			"Leave this at 0 and the option chosen above supplies "+
+				"the number; otherwise a whole number up to "+max+".",
+			fkrecipes.Str(max)),
 	)
 }
 
@@ -499,9 +533,10 @@ func numberDescription(setting, max string) fkrecipes.Value {
 // and it is a second helper rather than a `presetLine` argument because the
 // LINE'S SHAPE differs: a recipe preset's line ends in one string this mod's
 // language rendered, and a cost preset's ends in TWO, the words and then the
-// game's own entry for the technology. Both sit BESIDE the label at the same
-// level rather than under it, so a cost line carries four parameters after its
-// empty format string where a recipe preset's carries three.
+// game's own entry for the technology. Since FkRecipes v0.1.4 the whole line is
+// one sentence with those two localised strings as its values, so a language can
+// put the technology first; the English alternative is the table that used to be
+// the element.
 //
 // THE NAME AVOIDS `costLine`, WHICH IS A RULE ABOUT THE SHAPE AND NOT ABOUT
 // TODAY'S CALLERS. plandata_test.go pins whole log sentences as local consts
@@ -516,13 +551,15 @@ func numberDescription(setting, max string) fkrecipes.Value {
 // argument would make a description that named the wrong technology under the
 // right row unwritable here and therefore unfailable.
 func costPresetLine(setting, value, source string) fkrecipes.Value {
-	return fkrecipes.Arr(
+	label := localeRef("string-mod-setting", setting+"-"+value, value)
+	tech := localeRef("technology-name", source, source)
+	return saidWith("\n", "preset-cost", fkrecipes.Arr(
 		fkrecipes.Str(""),
 		fkrecipes.Str("\n"),
-		localeRef("string-mod-setting", setting+"-"+value, value),
+		label,
 		fkrecipes.Str(": cost of "),
-		localeRef("technology-name", source, source),
-	)
+		tech,
+	), label, tech)
 }
 
 // planOps runs the plan and insists it produced ops at all, so every test below
@@ -696,6 +733,7 @@ func TestTheThreeResearchDeclarationsAreWhatThisFileClaims(t *testing.T) {
 	desc := settingProto(t, ops, SettingTechPacks)["localised_description"]
 	var defaults []fkrecipes.Value
 	for _, param := range desc.Arr {
+		param = untranslated(param)
 		if param.Kind == fkrecipes.KindStr &&
 			strings.HasPrefix(param.Str, "\ndefault: ") {
 			defaults = append(defaults, param)
@@ -707,6 +745,17 @@ func TestTheThreeResearchDeclarationsAreWhatThisFileClaims(t *testing.T) {
 			SettingTechPacks, len(defaults), showValues(defaults),
 			showValue(want), showValue(desc))
 	}
+}
+
+// untranslated is what a player with no translation reads of one element: the
+// LAST alternative of a `?` table, which is where the English stands, and any
+// other value as it is.
+func untranslated(v fkrecipes.Value) fkrecipes.Value {
+	if v.Kind == fkrecipes.KindArr && len(v.Arr) > 1 &&
+		reflect.DeepEqual(v.Arr[0], fkrecipes.Str("?")) {
+		return v.Arr[len(v.Arr)-1]
+	}
+	return v
 }
 
 // showValues renders a slice of values for a failure message, which the one

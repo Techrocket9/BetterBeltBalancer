@@ -44,7 +44,13 @@ data = "mod-data"
 # defaults from a data-final-fixes that sorts after this one is past anything
 # this mod can read; there is no later stage to take an answer in. What the
 # entry buys is the pack this was reported from.
-dependencies = ["base >= 2.1.0", "? Cerys-Moon-of-Fulgora"]
+#
+# PIZAZZ-CN IS A LOAD ORDER TOO, and hidden (`(?)`) because no player has a
+# choice to make about it. It is the translation pack this mod's zh-CN locale
+# came from, it still carries its own copy, and the last mod loaded is the one
+# whose text shows. Without the entry it sorts after this mod and its older copy
+# wins; agents/features/translations.md has the measurement.
+dependencies = ["base >= 2.1.0", "? Cerys-Moon-of-Fulgora", "(?) Pizazz-CN"]
 
 # The API version the generated bindings come from.
 # PINNED: `fklua gen-bindings --check` fails if the tree drifts from it,

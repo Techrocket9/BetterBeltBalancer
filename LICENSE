@@ -26,3 +26,11 @@ Artwork attribution
 The artwork in mod-data/graphics/ and mod-data/thumbnail.png was created for
 this project by Edjie Arts (https://edjie.carrd.co) and is distributed under
 the licence above. Please retain this attribution in redistributions.
+
+Translation attribution
+-----------------------
+
+The Simplified Chinese translation in mod-data/locale/zh-CN/ is based on the
+one in Pizazz-CN by SpringPizazz (https://mods.factorio.com/mod/Pizazz-CN),
+Copyright (c) 2026 AutumnPizazz, and is used under the same MIT License.
+Please retain this attribution in redistributions.

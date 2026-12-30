@@ -2722,3 +2722,18 @@ The lane-keeping part's research wants two things the library gives separately a
 - **A placeholder `Unit` with `AfterTech`** loads, but its packs are probed in every game: a game without `automation-science-pack` logs `ERROR: bbb-lane-balancer: ... completes for free` for a research whose shipped unit is the copied one. It also undoes the lazy probe `TestAnUnreachedFallbacksPackIsNeverProbed` pins.
 
 **ANSWERED.** FkRecipes go/v0.1.3 (`51c6d6b`, both tags pushed) adds `TechSpec.CostOfTech TechRef`, a fourth exclusive cost source: it copies the unit and level cap the named plan technology ENDED UP with, after its own ladder, fallback, pack filter and settings, makes it the sole prerequisite (refused beside After, AfterTech or Before), asks the game nothing a second time and so logs nothing for a cost it did not compute, and hands the copying technology one sentence pointing at the source when the source's description carries a cost note. This mod adopted it the same day: `bbb-lane-balancer` is `CostOfTech: balancerTech`, the data-guest workaround that copied the emitted unit with `fkdata.Get` was deleted before it was committed, and the lane recipe comes out `enabled = false` because a plan technology now unlocks it.
+
+## The library's sentences in a player's language: MISSING, 2026-12-29; ANSWERED by go/v0.1.4 the same day
+
+Nine translations of this mod's own locale file left most of every startup setting's tooltip in English, because the library composed those sentences as string literals with no locale key. A consumer had no way in: `Describes` and `Display` replace a line and do not translate one.
+
+**ANSWERED.** FkRecipes go/v0.1.4 (`d9c33fb`, both tags pushed) composes each sentence as a choice between `<mod>-fkrecipes.<id>` and the English it always wrote, so a consumer translates it from its own locale files and one that adds nothing looks the same. `LocaleTemplate` prints the sentences a plan can reach, `CheckTranslation` holds a language's file to them and `MissingTranslations` lists what a file lacks.
+
+What taking it cost here:
+
+- No guest line. `go.mod` and `go.sum`, and `bbbdata.wasm` from 1,312,626 to 1,323,478 bytes; `bbb.wasm` is the same size.
+- Eight tests in `guest/go/tune` compared a whole composed description and went red on the bump, as the library's migration notes said a suite like that would. They expect the new shape and still pin every English sentence.
+- `test/check-datastage.py`'s two note arms compare the whole description too, and moved the same way.
+- `mod_settings_sha256` on every engine; `data_raw_sha256` on none. [`verification/gates.md`](verification/gates.md) has the hashes and how the move was accounted.
+
+The 26 sentences this plan can reach are translated in all nine files. [`features/translations.md`](features/translations.md), "The sentences FkRecipes composes".

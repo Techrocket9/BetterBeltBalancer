@@ -115,9 +115,9 @@ One note per suite under [`agents/verification/suites/`](agents/verification/sui
 
 The record of which Factorio was installed when is [`agents/architecture/environment.md`](agents/architecture/environment.md).
 
-- Factorio at `~/Library/Application Support/Steam/steamapps/common/Factorio/factorio.app/Contents/MacOS/factorio` (Steam, Space Age, mac-arm64); user dir `~/Library/Application Support/factorio/`. **Which version is installed is a Steam betas setting and it moves: ask `--version` rather than any sentence.** On 2026-12-24 it answered `2.1.28 (build 88205)`, and trunk's api pin is 2.1.28 since that day. `test/run.sh` stamps staged test mods for the running engine but GATES the packaged mod, so trunk's `make test` needs a 2.1 binary and the `release/2.0` arm a 2.0 one. `--benchmark` never saves.
+- Factorio at `~/Library/Application Support/Steam/steamapps/common/Factorio/factorio.app/Contents/MacOS/factorio` (Steam, Space Age, mac-arm64); user dir `~/Library/Application Support/factorio/`. **Which version is installed is a Steam betas setting and it moves: ask `--version` rather than any sentence.** On 2026-12-29 it answered `2.0.77 (build 84539)`, switched from `2.1.28 (build 88205)` that evening for the 2.0 release checks; trunk's api pin is 2.1.28 since 2026-12-24. `test/run.sh` stamps staged test mods for the running engine but GATES the packaged mod, so trunk's `make test` needs a 2.1 binary and the `release/2.0` arm a 2.0 one. `--benchmark` never saves.
 - **FkLua is a sibling checkout** at `../FkLua` (a `replace` in `guest/go/go.mod`); the toolchain is `../FkLua/bin/fklua`. Its floor is `ddd9700` (the commit that added `fkdata.Raise`), which no manifest can enforce.
-- **FkRecipes arrives through the real module channel**: `guest/go/go.mod` requires `github.com/Techrocket9/fkrecipes/go v0.1.3` with no `replace` (since 2026-11-11, for `CostOfTech`; v0.1.2 from 2026-11-10, v0.1.1 before).
+- **FkRecipes arrives through the real module channel**: `guest/go/go.mod` requires `github.com/Techrocket9/fkrecipes/go v0.1.4` with no `replace` (since 2026-12-29, for sentences a locale file can translate; v0.1.3 from 2026-11-11, for `CostOfTech`).
 - **TinyGo 0.41.1 + binaryen.** The host Go is 1.27.1 and TinyGo 0.41.1 refuses it, so every wasm build (including the speed arm inside `make datastage-check`) runs under `GOTOOLCHAIN=go1.26.6`.
 - Where FkLua does not do what this mod needs, the gap is written down in [`FKLUA-GAPS.md`](FKLUA-GAPS.md) and worked around here. **Do not fork or patch FkLua for it** — that project wants the feedback, not a divergent copy.
 
@@ -186,6 +186,7 @@ Each row names the section of the old single file it was, where it was one. The 
 | [`hidden-surface.md`](agents/features/hidden-surface.md) | `bbb-hidden` withheld from every force's surface list | "The surface in the remote view" |
 | [`collision-defaults.md`](agents/features/collision-defaults.md) | following a pack that rewrites belt collision defaults (Cerys) | "A pack that rewrote the game's belt collision layers" |
 | [`nested-balancers.md`](agents/features/nested-balancers.md) | a balancer inside another's bounding box: interface ownership by hidden partner in the teardown, by part tile in adoption | new 2026-11-15 |
+| [`translations.md`](agents/features/translations.md) | the nine locales beside English: why these nine, where the Chinese one came from and its licence, the sentences FkRecipes composes, what checks a translation, load order beside Pizazz-CN | new 2026-12-29 |
 
 ### Verification (`agents/verification/`)
 

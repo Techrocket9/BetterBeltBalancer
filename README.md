@@ -219,6 +219,12 @@ Released under the [MIT License](LICENSE), artwork included. FkLua, which compil
 
 The artwork under `mod-data/graphics/` and `mod-data/thumbnail.png` was created for this project by [Edjie Arts](https://edjie.carrd.co) and is distributed under that licence with attribution retained. If you redistribute or modify this mod, keep the credit.
 
+The Simplified Chinese translation in `mod-data/locale/zh-CN/` is based on [Pizazz-CN](https://mods.factorio.com/mod/Pizazz-CN) by SpringPizazz, which is MIT licensed too. Its notice is at the top of the file.
+
 ## Credits
 
 Artwork by [Edjie Arts](https://edjie.carrd.co).
+
+Simplified Chinese translation by [SpringPizazz](https://mods.factorio.com/mod/Pizazz-CN). Entries for the lane-keeping and universal parts, and for the text under the startup settings, were added here.
+
+The Russian, German, French, Polish, Spanish, Korean, Brazilian Portuguese and Japanese translations are machine translations. Corrections are welcome as an issue or a pull request against `mod-data/locale/`.

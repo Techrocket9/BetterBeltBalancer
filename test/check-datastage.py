@@ -2844,6 +2844,17 @@ def description_ref(kind: str, name: str) -> list:
     return ["?", ["", [f"{kind}-description.{name}"], "\n"], ""]
 
 
+def note_choice(sentence: str, setting: str, english) -> list:
+    """The note itself, as FkRecipes composes it since v0.1.4.
+
+    ONE ELEMENT, AND IT IS A CHOICE: this mod's locale entry for the sentence
+    with the setting's name in its slot, which is what a translated game shows,
+    and then the English. `english` is the string where the sentence fits one
+    element and a group of the chunks where it does not.
+    """
+    return ["?", [f"better-belt-balancer-fkrecipes.{sentence}", setting], english]
+
+
 # THE SENTENCE BOTH CHANNELS SHARE, AND IT IS SPELLED ONCE FOR A REASON. The
 # library appends it to a RECIPE's note and to a recipe's ERROR line alike, and
 # to neither of the technology's, because a repriced research destroys nothing.
@@ -2925,8 +2936,10 @@ assert NOTE_RECIPE_SENTENCE.isascii(), (
 NOTE_RECIPE_CUT = NOTE_RECIPE_SENTENCE[:180].rindex(" ") + 1
 NOTE_RECIPE_DESCRIPTION = ["",
                            description_ref("recipe", OUR_PART),
-                           NOTE_RECIPE_SENTENCE[:NOTE_RECIPE_CUT],
-                           NOTE_RECIPE_SENTENCE[NOTE_RECIPE_CUT:]]
+                           note_choice("note-value-set-aside-recipe",
+                                       "better-belt-balancer-recipe-ingredients",
+                                       ["", NOTE_RECIPE_SENTENCE[:NOTE_RECIPE_CUT],
+                                        NOTE_RECIPE_SENTENCE[NOTE_RECIPE_CUT:]])]
 
 # And the note the control arm proves lands on the OTHER channel. One chunk:
 # 159 bytes, the library's 128-byte constant plus this mod's 31-byte setting
@@ -2943,7 +2956,9 @@ NOTE_CONTROL_SENTENCE = (
     "in the log.")
 NOTE_CONTROL_DESCRIPTION = ["",
                            description_ref("technology", NOTE_TECH),
-                           NOTE_CONTROL_SENTENCE]
+                           note_choice("note-value-set-aside",
+                                       "better-belt-balancer-tech-packs",
+                                       NOTE_CONTROL_SENTENCE)]
 
 # The engine's ceiling on ONE element of a localised string, in BYTES, which is
 # what both arms measure the dump against. It is the ENGINE's number and not the
@@ -3040,35 +3055,37 @@ def check_description_ref(arm: str, where: str, got, kind: str,
     return True
 
 
+def note_chunks(got) -> list | None:
+    """The English pieces of one composed note, or None if it is not one.
+
+    The note is the element after the author's description key, and since
+    FkRecipes v0.1.4 it is a choice whose LAST alternative is the English: a
+    string, or a group of strings with an empty format string in front. Any
+    other shape is None, which fails the arm.
+    """
+    if not isinstance(got, list) or len(got) != 3 or got[0] != "":
+        return None
+    note = got[2]
+    if not isinstance(note, list) or len(note) != 3 or note[0] != "?":
+        return None
+    english = note[2]
+    if isinstance(english, str):
+        return [english]
+    if (not isinstance(english, list) or english[:1] != [""]
+            or not all(isinstance(el, str) for el in english)):
+        return None
+    return english[1:]
+
+
 def joined_note(got) -> str | None:
-    """One composed note's parameters concatenated, or None if it is not one.
+    """What a player with no translation reads of the note, or None.
 
     THE ENGINE JOINS A LOCALISED STRING'S PARAMETERS WITH NOTHING BETWEEN THEM,
-    so this is the string a player is handed and the chunk boundaries are not in
-    it. The empty first parameter is the inline form's key slot and is dropped.
-
-    AND THE DESCRIPTION WRAPPER IS DROPPED WITH IT, DELIBERATELY, because this
-    function means WHAT A PLAYER READS OF THE NOTE and the wrapper is not part
-    of the note. The engine resolves that element to the author's own
-    `[<kind>-description]` entry plus a newline where they wrote one, and to
-    NOTHING where they did not; either way the bytes it resolves to are in a
-    .cfg and are not in the dump, so joining it would be comparing a sentence
-    against a key. The wrapper's own shape and key are asserted by
-    check_description_ref instead.
-
-    ONLY A LEADING TABLE IS DROPPED, AND ONLY ONE, which is where
-    `appendLocalised` puts it and nowhere else: a table anywhere further along
-    is a shape this file does not know, and None here fails the arm rather than
-    quietly shortening the sentence it hands back.
+    so the chunk boundaries are not in it. The author's own description is not
+    in it either: that element is a key, and check_description_ref asserts it.
     """
-    if not isinstance(got, list) or not got or got[0] != "":
-        return None
-    params = got[1:]
-    if params and isinstance(params[0], list):
-        params = params[1:]
-    if not all(isinstance(el, str) for el in params):
-        return None
-    return "".join(params)
+    chunks = note_chunks(got)
+    return None if chunks is None else "".join(chunks)
 
 
 def check_note_ceiling(factorio: str, series: str, mod_dir: Path) -> bool:
@@ -3139,14 +3156,7 @@ def check_note_ceiling(factorio: str, series: str, mod_dir: Path) -> bool:
                   f"sentence a recipe change earns, "
                   f"{json.dumps(NOTE_DESTRUCTION)}\n{'':>5}  it is "
                   f"{json.dumps(text)}")
-    if len(desc or []) != len(NOTE_RECIPE_DESCRIPTION):
-        rec_bad = True
-        print(f"FAIL note-recipe: `{OUR_PART}` carries "
-              f"{len(desc or [])} localised_description elements and the "
-              f"chunked note is {len(NOTE_RECIPE_DESCRIPTION)}: an empty first "
-              f"parameter, the author's own description key, and the 268-byte "
-              f"sentence in two pieces")
-    elif desc != NOTE_RECIPE_DESCRIPTION:
+    if desc != NOTE_RECIPE_DESCRIPTION:
         rec_bad = True
         print(f"FAIL note-recipe: `{OUR_PART}` carries the description "
               f"{json.dumps(desc)}\n{'':>5}  and the library cuts at "
@@ -3186,8 +3196,8 @@ def check_note_ceiling(factorio: str, series: str, mod_dir: Path) -> bool:
         # nothing else, which is what the arithmetic in the block above is about.
         print(f"  ok   note-recipe{'':<16} exit {got['returncode']}, and "
               f"{OUR_PART} carries its {len(joined.encode())}-byte note in "
-              f"{len(desc) - 2} chunks of "
-              f"{', '.join(str(len(e.encode())) for e in desc[2:])} bytes, "
+              f"{len(note_chunks(desc))} chunks of "
+              f"{', '.join(str(len(e.encode())) for e in note_chunks(desc))} bytes, "
               f"under the author's own recipe-description key")
         print(f"{'':>5}  said {NOTE_RECIPE_LOG[0]!r}")
         print(f"{'':>5}  and the recipe is the dropdown's own default, which "

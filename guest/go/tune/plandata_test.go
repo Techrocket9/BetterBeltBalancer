@@ -736,6 +736,7 @@ func TestAGameWithNoIngredientsIsAnEmptyRecipeRatherThanAnInventedOne(t *testing
 		// from the whole by a typing error.
 		const tail = "anything the new list does not use."
 		checkComposedNote(t, tc.option, got, "recipe", PartName,
+			"note-ingredientless", nil,
 			ingredientlessNote, []string{
 				ingredientlessNote[:len(ingredientlessNote)-len(tail)], tail})
 
@@ -923,7 +924,7 @@ func TestAReachedFallbackWithNoPackInTheGameIsEmittedFreeAndDisclosed(t *testing
 			showValue(v))
 	}
 	checkComposedNote(t, what, got, "technology", TechName,
-		packlessNote, []string{packlessNote})
+		"note-packless", nil, packlessNote, []string{packlessNote})
 
 	want := []string{
 		"fkrecipes: bbb-balancer: no source for the logistics cost carries a " +
@@ -1944,15 +1945,15 @@ func checkFallbackNote(t *testing.T, what string, proto map[string]fkrecipes.Val
 	note := "The stored value of " + setting + " could not be used, so the " +
 		"game loaded as though that setting had been left alone. The reason " +
 		"is in the log."
-	kind, name := "technology", TechName
+	kind, name, id := "technology", TechName, "note-value-set-aside"
 	// 179 bytes ending in the space after `Changing a`, then the 89-byte tail.
 	chunks := []string{note}
 	if recipe {
 		note += " Changing a " + recipeTail
-		kind, name = "recipe", PartName
+		kind, name, id = "recipe", PartName, "note-value-set-aside-recipe"
 		chunks = []string{note[:len(note)-len(recipeTail)], recipeTail}
 	}
-	checkComposedNote(t, what, proto, kind, name, note, chunks)
+	checkComposedNote(t, what, proto, kind, name, id, []string{setting}, note, chunks)
 }
 
 // checkElementCeiling measures EVERY STRING one localised string holds, at any
@@ -2006,7 +2007,12 @@ func checkElementCeiling(t *testing.T, what string, v fkrecipes.Value, path stri
 // the packless one, which nobody typed and which names no field to go and fix.
 // Both ride in the same wrapper over the same author key with the same chunker
 // under them, so the shape is asserted once and the sentence is the caller's.
-func checkComposedNote(t *testing.T, what string, proto map[string]fkrecipes.Value, kind, name, note string, chunks []string) {
+//
+// SINCE FkRecipes v0.1.4 THE NOTE IS ONE ELEMENT, A CHOICE: this mod's locale
+// entry for the sentence, `id` with `values` in its slots, and then the English.
+// The chunks are the parameters of a group inside that second alternative where
+// there is more than one, and the bare string where there is one.
+func checkComposedNote(t *testing.T, what string, proto map[string]fkrecipes.Value, kind, name, id string, values []string, note string, chunks []string) {
 	t.Helper()
 	got := proto["localised_description"]
 	if got.Kind != fkrecipes.KindArr || len(got.Arr) < 2 ||
@@ -2037,12 +2043,21 @@ func checkComposedNote(t *testing.T, what string, proto map[string]fkrecipes.Val
 
 	checkElementCeiling(t, what, got, "")
 
+	if len(got.Arr) != 3 {
+		t.Errorf("%s: localised_description is %s, and it holds this mod's own "+
+			"description and one note", what, showValue(got))
+		return
+	}
+	english := untranslated(got.Arr[2])
+	parts := []fkrecipes.Value{english}
+	if english.Kind == fkrecipes.KindArr {
+		parts = english.Arr
+	}
 	joined := ""
-	for i, el := range got.Arr[2:] {
+	for i, el := range parts {
 		if el.Kind != fkrecipes.KindStr {
-			t.Errorf("%s: localised_description element %d is %s, and every "+
-				"parameter of a composed note below the author's own "+
-				"description is a string", what, i+2, showValue(el))
+			t.Errorf("%s: piece %d of the note's English is %s, and every one "+
+				"is a string", what, i, showValue(el))
 			return
 		}
 		joined += el.Str
@@ -2052,11 +2067,21 @@ func checkComposedNote(t *testing.T, what string, proto map[string]fkrecipes.Val
 			"the parameters with nothing between them, so the concatenation "+
 			"is what a player sees", what, joined, note)
 	}
-	params := []fkrecipes.Value{fkrecipes.Str(""), wantRef}
-	for _, c := range chunks {
-		params = append(params, fkrecipes.Str(c))
+
+	key := []fkrecipes.Value{fkrecipes.Str("better-belt-balancer-fkrecipes." + id)}
+	for _, v := range values {
+		key = append(key, fkrecipes.Str(v))
 	}
-	want := fkrecipes.Arr(params...)
+	wantEnglish := fkrecipes.Str(chunks[0])
+	if len(chunks) > 1 {
+		group := []fkrecipes.Value{fkrecipes.Str("")}
+		for _, c := range chunks {
+			group = append(group, fkrecipes.Str(c))
+		}
+		wantEnglish = fkrecipes.Arr(group...)
+	}
+	want := fkrecipes.Arr(fkrecipes.Str(""), wantRef,
+		fkrecipes.Arr(fkrecipes.Str("?"), fkrecipes.Arr(key...), wantEnglish))
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s: the prototype's localised_description is %s\n want %s",
 			what, showValue(got), showValue(want))
@@ -2460,7 +2485,7 @@ func TestAFallbackThisModsOwnPackListCannotPayForIsEmittedFreeBesideTheSetAsideT
 	checkUnit(t, what, got, customUnit(20, 15))
 	checkPrereqs(t, what, got, TechLogistics)
 	checkComposedNote(t, what, got, "technology", TechName,
-		packlessNote, []string{packlessNote})
+		"note-packless", nil, packlessNote, []string{packlessNote})
 
 	want := []string{
 		"fkrecipes: bbb-balancer: automation-science-pack is not a science " +
@@ -2530,7 +2555,7 @@ func TestAPackTheGameHasOnlyAsAnItemIsDroppedAndTheResearchIsEmittedFree(t *test
 	checkUnit(t, what, got, customUnit(20, 15))
 	checkPrereqs(t, what, got, TechLogistics)
 	checkComposedNote(t, what, got, "technology", TechName,
-		packlessNote, []string{packlessNote})
+		"note-packless", nil, packlessNote, []string{packlessNote})
 
 	// THE TEST ABOVE'S STREAM LESS ITS LAST LINE, because nothing was typed
 	// here. Written out rather than shared with it: the two streams being the
