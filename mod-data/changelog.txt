@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.3.12
+Date: 2026-12-29
+  Features:
+    - Simplified Chinese translation. It is SpringPizazz's, from the Pizazz-CN translation pack, with corrections and with the text for the lane-keeping and universal balancer parts added. Thanks to SpringPizazz.
+    - Translations into Russian, German, French, Polish, Spanish, Korean, Brazilian Portuguese and Japanese. These are machine translations, so corrections from players who speak the language are welcome on the mod's discussion page or on GitHub.
+    - In all nine languages the tooltips of the startup settings are translated in full, and so is the note a recipe or a research carries when a setting could not be used as written. The log file stays in English.
+  Info:
+    - If you also use Pizazz-CN, this mod now loads after it, so its balancers are named by the newer text here.
+---------------------------------------------------------------------------------------------------
 Version: 0.3.11
 Date: 2026-12-04
   Features:
