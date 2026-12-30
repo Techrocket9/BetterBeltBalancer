@@ -713,3 +713,9 @@ Not run: `release/2.0`, no 2.0 binary being installed; the leaking arm, no contr
 **The 2.0.77 goldens.** `mod_settings_sha256` failed as its `_stale` note said it would, and nothing else did. The 0.2.11 control (`396d13b`) is green on the old line; against it the recut's dumps differ in the six startup settings' `localised_description` and nowhere else, `data_raw` identical, and with each choice replaced by its English the settings dumps are equal. Re-captured on the recut, cbbd74813b0ef231 -> 22251cbae07ab5aa on both arms, and the 2.0.77 block alone spliced into trunk's file. Over it, `test/check-datastage.py` on the recut 0 in 58 s, every arm, and the 2.1-pinned build through the cross-series path 0 on the same hashes. `make check` 0 on the recut.
 
 Not run: a graphical client on either engine.
+
+## 0.3.12 and 0.2.12, 2026-12-29
+
+`master` fast-forwarded from `1bc38fb` to `ce71554` (the release commit), through `9362e4d` (`run.sh` stops on two builds of one observer) and `b250ab8` (the translations and FkRecipes v0.1.4). `release/2.0` recut at `6378392` from `ce71554` with the four-file stamp, the lock and bindings byte-identical to 0.2.11's, and force-updated from `396d13b`; tag `0.2.11` keeps the old commit. Tags `0.3.12` and `0.2.12`, lightweight. `make check` 0 on both commits, `check-release-arm` reading 4 paths, all four the stamp. The zips are the ones the preflight above ran, every asset in them equal to its commit's.
+
+GitHub releases `0.2.12` and `0.3.12` (Latest), each with its zip: `better-belt-balancer_0.3.12.zip` 1,245,919 B, sha256 `c70caf4fcdf293a1...`; `better-belt-balancer_0.2.12.zip` 1,245,803 B, sha256 `9b0cdc0581150ffc...`, downloaded back and byte-identical. The mod portal upload is not part of this.
