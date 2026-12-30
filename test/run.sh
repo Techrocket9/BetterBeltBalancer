@@ -165,6 +165,24 @@ PRESTATE_DIR="$ROOT/dist/prestate/${MOD_NAME}_${MOD_VERSION}"
 [ -x "$FACTORIO" ] || { echo "factorio not found at: $FACTORIO (set FACTORIO_BIN)" >&2; exit 1; }
 [ -d "$MOD_DIR" ]  || { echo "no built mod at $MOD_DIR; run \`make mod\` first" >&2; exit 1; }
 
+# ONE BUILD PER OBSERVER, checked before any suite starts. `copy_testmod` finds a
+# package by name and globs the version, and a recipe removes only the directory
+# it is about to write, so bumping an observer's version leaves the old package
+# beside the new one and the older sorts first. `iact` ran against the previous
+# world that way twice, failing on a count that says nothing about the cause.
+twice="$(for d in "$ROOT"/dist/obs/*_*/; do
+  [ -d "$d" ] || continue
+  d="${d%/}"; d="${d##*/}"; echo "${d%_*}"
+done | sort | uniq -d)"
+if [ -n "$twice" ]; then
+  for name in $twice; do
+    echo "more than one build of $name under dist/obs:" >&2
+    for d in "$ROOT/dist/obs/${name}_"*/; do echo "  ${d%/}" >&2; done
+  done
+  echo "Delete all but the version the Makefile builds (its OBS_*_DIR lines)." >&2
+  exit 1
+fi
+
 # --- which Factorio is running, and what that does to a staged mod -----------
 #
 # THIS MOD SHIPS ON TWO ENGINE ARMS AND THE TEST ESTATE IS ONE TREE. Trunk
@@ -320,9 +338,8 @@ INI
 # file has to care what language it was written in.
 #
 # The version is GLOBBED rather than known, because it is the observer's own and
-# has nothing to do with this mod's. There is exactly one package per name: the
-# recipe rm -rf's its output directory before writing it, so a stale copy from a
-# renamed version cannot accumulate beside it.
+# has nothing to do with this mod's. There is exactly one package per name,
+# which the check at the top of this file holds.
 #
 # The destination is the BARE NAME, not name_version. That is what this estate
 # has always staged, Factorio accepts it, and it keeps every

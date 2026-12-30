@@ -574,7 +574,9 @@ test/                    headless verification, SEVENTEEN suites (see below).
                          What replaced it names the stale-package hazard phase
                          8 found -- a package does not depend on the recipe
                          that produced it, so an identity-only change with no
-                         source change beside it re-packages nothing.
+                         source change beside it re-packages nothing. Two
+                         versions of one observer in dist/obs stop run.sh
+                         before any suite starts.
                          run.sh STAMPS every staged mod's info.json for the
                          engine it read off the binary, because this mod ships
                          on two arms out of one tree. Twelve answer the same on
